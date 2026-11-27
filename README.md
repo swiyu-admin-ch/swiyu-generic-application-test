@@ -111,6 +111,45 @@ These are automatically managed by Maven via `pom.xml`.
 
 Note that container ports are dynamically mapped by Testcontainers, minimizing the risk of local port conflicts.
 
+## Docker Compose startup test
+
+Run `./scripts/test-compose.sh` from the repository root with Docker Compose and `curl` available. The script starts
+`compose.yaml` in an isolated project with dynamically assigned host ports. It checks the PostgreSQL and MockServer
+health checks and waits for HTTP 200 from the Issuer and Verifier health endpoints. It prints container status and logs
+on failure and removes the test project's containers, network, and database volume on exit.
+
+The script runs independently of Maven. To test specific images, set `ISSUER_IMAGE_NAME`, `ISSUER_IMAGE_TAG`,
+`VERIFIER_IMAGE_NAME`, and `VERIFIER_IMAGE_TAG` before running it.
+
+On ARM hosts with AMD64 emulation enabled, pull the `linux/amd64` images before starting the test.
+
+```bash
+docker pull --platform linux/amd64 ghcr.io/swiyu-admin-ch/swiyu-issuer:dev
+docker pull --platform linux/amd64 ghcr.io/swiyu-admin-ch/swiyu-verifier:dev
+./scripts/test-compose.sh
+```
+
+## Official Docker Compose sample smoke tests
+
+Run these checks from the repository root with Docker Compose (supporting `!reset` and `!override`), `curl`, `jq`, and
+`git`. The examples assume the component repositories are sibling checkouts. The component images run as `linux/amd64`,
+so enable AMD64 emulation when testing on an ARM host.
+
+```bash
+./scripts/test-sample-compose.sh issuer ../swiyu-issuer/sample.compose.yml
+./scripts/test-sample-compose.sh verifier ../swiyu-verifier/sample.compose.yml
+./scripts/test-sample-compose.sh issuer ../swiyu-issuer/sample.compose.yml --image ghcr.io/swiyu-admin-ch/swiyu-issuer:stable
+```
+
+Each check uses the sample's declared image by default. It starts the sample in an isolated Compose project with local
+test fixtures, verifies PostgreSQL health and application readiness, and reads the sample metadata. The Issuer check
+creates an offer and reads back `OFFERED`. The Verifier check creates a verification and reads back `PENDING`.
+
+The **Docker Compose Sample Smoke Tests** workflow tests both components with the declared image and with `:stable`
+daily at 04:00 UTC and on demand. Each result records the sample commit and image digest. To reproduce a run, check out
+that commit and pass `--image <repository>@<digest>`. On failure, inspect the first failed phase and the container state
+in the job log before attributing the problem to the sample, the component, or the environment.
+
 ## Project Structure
 
 This is a **multi-module Maven project** organized as follows:

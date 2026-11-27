@@ -1,0 +1,66 @@
+name: Docker Compose Sample Smoke Tests
+
+on:
+  schedule:
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sample-compose:
+    name: ${{ matrix.component }} sample (${{ matrix.image }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [issuer, verifier]
+        image: [declared, stable]
+    steps:
+      - name: Checkout application tests
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Checkout component sample
+        uses: actions/checkout@v4
+        with:
+          repository: swiyu-admin-ch/swiyu-${{ matrix.component }}
+          ref: main
+          path: .component-sources/swiyu-${{ matrix.component }}
+          persist-credentials: false
+
+      - name: Start sample and run management API checks
+        shell: bash
+        env:
+          COMPONENT: ${{ matrix.component }}
+          IMAGE_MODE: ${{ matrix.image }}
+        run: |
+          args=("$COMPONENT" ".component-sources/swiyu-$COMPONENT/sample.compose.yml")
+          if [[ "$IMAGE_MODE" == stable ]]; then
+            args+=(--image "ghcr.io/swiyu-admin-ch/swiyu-$COMPONENT:stable")
+          fi
+          ./scripts/test-sample-compose.sh "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/sample-compose.log"
+
+      - name: Summarize smoke test
+        if: always()
+        shell: bash
+        run: |
+          if [[ -f "$RUNNER_TEMP/sample-compose.log" ]]; then
+            {
+              echo '```text'
+              awk '/^(Sample commit:|Sample blob:|Image reference:|Pulled image digests:|Image executed:|PASS |FAIL |Failed phase:)/' \
+                "$RUNNER_TEMP/sample-compose.log"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload smoke test log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sample-compose-${{ matrix.component }}-${{ matrix.image }}
+          path: ${{ runner.temp }}/sample-compose.log
+          if-no-files-found: ignore
