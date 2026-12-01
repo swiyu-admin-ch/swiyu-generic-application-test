@@ -145,6 +145,13 @@ Each check uses the sample's declared image by default. It starts the sample in 
 test fixtures, verifies PostgreSQL health and application readiness, and reads the sample metadata. The Issuer check
 creates an offer and reads back `OFFERED`. The Verifier check creates a verification and reads back `PENDING`.
 
+To run both samples with explicit GHCR image tags, pass the Issuer tag first and the Verifier tag second. The command
+runs both checks and exits nonzero if either fails.
+
+```bash
+./scripts/run-sample-tests.sh 5.1.1 5.1.1
+```
+
 The **Docker Compose Sample Smoke Tests** workflow tests both components with the declared image and with `:stable`
 daily at 04:00 UTC and on demand. Each result records the sample commit and image digest. To reproduce a run, check out
 that commit and pass `--image <repository>@<digest>`. On failure, inspect the first failed phase and the container state
