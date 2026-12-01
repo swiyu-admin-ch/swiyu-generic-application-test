@@ -15,19 +15,8 @@ fi
 scripts_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 workspace_dir=$(cd -- "$scripts_dir/../.." && pwd)
 
-run_sample() {
-    local component=$1
-    local image_tag=$2
-
-    "$scripts_dir/test-sample-compose.sh" "$component" \
-        "$workspace_dir/swiyu-$component/sample.compose.yml" \
-        --image "ghcr.io/swiyu-admin-ch/swiyu-$component:$image_tag"
-}
-
-trap 'exit 130' INT
-trap 'exit 143' TERM
-
-status=0
-run_sample issuer "$1" || status=$?
-run_sample verifier "$2" || status=$?
-exit "$status"
+exec "$scripts_dir/test-sample-compose.sh" pair \
+    "$workspace_dir/swiyu-issuer/sample.compose.yml" \
+    "$workspace_dir/swiyu-verifier/sample.compose.yml" \
+    "ghcr.io/swiyu-admin-ch/swiyu-issuer:$1" \
+    "ghcr.io/swiyu-admin-ch/swiyu-verifier:$2"

@@ -145,17 +145,22 @@ Each check uses the sample's declared image by default. It starts the sample in 
 test fixtures, verifies PostgreSQL health and application readiness, and reads the sample metadata. The Issuer check
 creates an offer and reads back `OFFERED`. The Verifier check creates a verification and reads back `PENDING`.
 
-To run both samples with explicit GHCR image tags, pass the Issuer tag first and the Verifier tag second. The command
-runs both checks and exits nonzero if either fails.
+To run the complete Wallet journey, use JDK 25 or newer and pass the Issuer GHCR tag first and the Verifier tag second.
+Both samples start in the same Compose project with a local MockServer for DID resolution.
 
 ```bash
 ./scripts/run-sample-tests.sh 5.1.1 5.1.1
 ```
 
-The **Docker Compose Sample Smoke Tests** workflow tests both components with the declared image and with `:stable`
-daily at 04:00 UTC and on demand. Each result records the sample commit and image digest. To reproduce a run, check out
-that commit and pass `--image <repository>@<digest>`. On failure, inspect the first failed phase and the container state
-in the job log before attributing the problem to the sample, the component, or the environment.
+The Wallet collects one SD-JWT credential through the Pre-Authorized Code Flow, then presents it in a signed DCQL
+flow using `direct_post.jwt`. The test reads `ISSUED` from the Issuer and `SUCCESS` from the Verifier. The log records
+each protocol step, one line per Wallet HTTP response, the sample commits, and the executed image digests. On failure,
+the runner prints the failed phase and saves detailed diagnostics under `target/sample-logs/`.
+
+The **Docker Compose Sample Smoke Tests** workflow runs the individual checks with the declared image and with `:stable`
+daily at 04:00 UTC and on demand. It also runs the complete Wallet journey with `:stable` by default. A manual dispatch
+can select both image tags for that journey. To reproduce an individual check, check out the recorded sample commit and
+pass `--image <repository>@<digest>`.
 
 ## Project Structure
 
