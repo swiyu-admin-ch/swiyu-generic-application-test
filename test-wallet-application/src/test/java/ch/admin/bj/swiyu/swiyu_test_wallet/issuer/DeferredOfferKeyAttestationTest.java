@@ -45,7 +45,7 @@ class DeferredOfferKeyAttestationTest extends BaseTest {
         );
     }
 
-    @ParameterizedTest(name = "[{index}] deferred offer for {0}")
+    @ParameterizedTest(name = "EIDOMNI-1615 [{index}] deferred offer for {0}")
     @MethodSource("credentialConfigurations")
     @XrayTest(
             key = "EIDOMNI-1615",
@@ -91,13 +91,12 @@ class DeferredOfferKeyAttestationTest extends BaseTest {
         assertThat(offerInfo.getStatus())
                 .isEqualTo(CredentialStatusType.DEFERRED);
         final List<String> reportedAttestations = Objects.requireNonNullElse(offerInfo.getKeyAttestations(), List.of());
-        final List<String> compactAttestations = keyAttestation.stream().toList();
-        final List<String> decodedAttestations = keyAttestation.stream()
+        final List<String> expectedAttestations = keyAttestation.stream()
                 .map(DeferredOfferKeyAttestationTest::decodedAttestation)
                 .toList();
         assertThat(reportedAttestations)
-                .as("Attestations returned by the Issuer Management API for the deferred offer")
-                .isIn(List.of(compactAttestations, decodedAttestations));
+                .as("Issuer Management API exposes the validated attestation representation for the deferred offer")
+                .containsExactlyElementsOf(expectedAttestations);
     }
 
     private static String decodedAttestation(final String compactAttestation) {
