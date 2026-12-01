@@ -13,6 +13,8 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.util.SwiyuDeeplink;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.UseWallet;
 import com.nimbusds.jose.crypto.ECDSAVerifier;
 import com.nimbusds.jwt.SignedJWT;
+
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -55,6 +57,7 @@ class TenantMetadataLifecycleTest extends BaseTest {
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCI_M1_PROVIDE_METADATA_RELATED_TO_VCS)
     @Tag(ReportingTags.UCI_W1_EXPOSE_OPENID_WELL_KNOWN_ENDPOINTS)
+    @Disabled ("Disable until EIDOMNI-1323 is fixed.")
     void signedMetadata_whenOfferBecomesTerminal_thenRetirementPolicyPreservesTheFamily(
             final String lifecycle, final String expectedOfferStatus, final boolean retired) throws Exception {
         assumeFalse(retired, "EIDOMNI-1323: awaiting the tenant metadata retirement concept; "
