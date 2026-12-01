@@ -19,6 +19,7 @@ public enum IssuerVariant {
     HSM("hsm", true, null, true, null, null),
     MANAGEMENT_KEYCLOAK("management_keycloak", false, null, false, false, null),
     MULTI_SIGNING_KEYS("multi_signing_keys", false, null, null, null, null),
+    RENEWAL_SIGNING_KEYS("renewal_signing_keys", false, true, true, false, true),
     CRYPTO_AGILITY("crypto_agility", false, null, null, null, null);
 
     private static final long CACHED_TRUST_REGISTRY_MAX_CACHE_SIZE = 1_000;
@@ -80,9 +81,8 @@ public enum IssuerVariant {
             config.setTrustRegistryMaxCacheTtlSeconds(CACHED_TRUST_REGISTRY_MAX_CACHE_TTL_SECONDS);
             config.setTrustRegistryClockSkewBufferSeconds(CACHED_TRUST_REGISTRY_CLOCK_SKEW_BUFFER_SECONDS);
         }
-        if (this == MULTI_SIGNING_KEYS) {
-            config.setMultipleSigningKeys(true);
-        }
+        config.setMultipleSigningKeys(template.isMultipleSigningKeys()
+                || this == MULTI_SIGNING_KEYS || this == RENEWAL_SIGNING_KEYS);
         if (this == NO_REFRESH_TOKEN_ROTATION) {
             config.setAllowRefreshTokenRotation(false);
         }
@@ -106,7 +106,6 @@ public enum IssuerVariant {
         target.setEnableJwtAuth(source.isEnableJwtAuth());
         target.setEncryptionEnforce(source.isEncryptionEnforce());
         target.setEnableHsm(source.isEnableHsm());
-        target.setMultipleSigningKeys(source.isMultipleSigningKeys());
         target.setAllowRefreshTokenRotation(source.isAllowRefreshTokenRotation());
         target.setEnableSuspendedRenewal(source.getEnableSuspendedRenewal());
         target.setTrustRegistryMaxCacheSize(source.getTrustRegistryMaxCacheSize());
