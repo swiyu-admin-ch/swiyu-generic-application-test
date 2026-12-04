@@ -136,6 +136,32 @@ final class VerifierClient {
     }
 
     /**
+     * Posts an unencrypted direct_post response whose {@code vp_token} form parameter is the caller-supplied text,
+     * sent verbatim, together with the {@code state} of the Request Object. Intended for negative protocol tests
+     * that need a {@code vp_token} that is not the JSON object of OID4VP 1.0 §8.1 (for example a {@code null} entry).
+     */
+    ResponseEntity<String> respondToVerificationWithRawVpToken(
+            final RequestObject requestObject,
+            final String rawVpToken
+    ) {
+        final MultiValueMap<String, Object> formData = new LinkedMultiValueMap<>();
+        formData.add(VP_TOKEN, rawVpToken);
+        if (requestObject.getState() != null) {
+            formData.add(STATE, requestObject.getState());
+        }
+
+        return wallet.getRestClient().post()
+                .uri(wallet.getVerifierContext().getContextualizedUri(PathSupport.toUri(requestObject.getResponseUri())))
+                .headers(headers -> {
+                    headers.add(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_FORM_URLENCODED_VALUE);
+                    headers.add(SWIYU_API_VERSION_HEADER, SwiyuApiVersionConfig.V1.getValue());
+                })
+                .body(formData)
+                .retrieve()
+                .toEntity(String.class);
+    }
+
+    /**
      * Encrypts and posts a caller-supplied direct_post.jwt payload using the response key and algorithms
      * advertised by the Verifier. Intended for negative protocol tests that require a deliberately malformed
      * or oversized plaintext while preserving normal Wallet encryption behavior.

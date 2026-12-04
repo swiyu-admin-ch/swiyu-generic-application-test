@@ -23,6 +23,7 @@ import org.springframework.web.client.HttpClientErrorException;
 import java.util.List;
 
 import static ch.admin.bj.swiyu.swiyu_test_wallet.util.PathSupport.toUri;
+import static ch.admin.bj.swiyu.swiyu_test_wallet.verifier.VerificationRequests.DEFAULT_CREDENTIAL_ID;
 import static ch.admin.bj.swiyu.swiyu_test_wallet.verifier.VerificationRequests.DEFAULT_VCT;
 import static ch.admin.bj.swiyu.swiyu_test_wallet.verifier.VerificationRequests.dcqlClaim;
 import static ch.admin.bj.swiyu.swiyu_test_wallet.verifier.VerificationRequests.defaultDcqlQuery;
@@ -85,7 +86,10 @@ class VerifierDcqlVctMismatchE2ETest extends BaseTest {
         ApiErrorAssert.assertThat(exception)
                 .hasStatus(400)
                 .hasError("invalid_transaction_data")
-                .hasDetail("invalid_presentation_submission");
+                .hasDetail("invalid_presentation_submission")
+                .hasErrorCode("invalid_presentation_submission")
+                // Pentest INF-SRC-22 example 4: getFirst() on the empty filtered list answered 404 NoSuchElementException.
+                .hasErrorDescription("No matching SD-JWT for requested credential id " + DEFAULT_CREDENTIAL_ID);
         final ManagementResponse failedVerification = verifierManager.verifyState(
                 verification.getId(), VerificationStatus.FAILED);
         assertThat(failedVerification.getWalletResponse().getCredentialSubjectData())
