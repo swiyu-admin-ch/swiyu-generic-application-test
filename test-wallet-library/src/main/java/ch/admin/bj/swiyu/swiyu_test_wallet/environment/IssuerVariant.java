@@ -8,13 +8,18 @@ public enum IssuerVariant {
     RENEWAL_API_KEY("renewal_api_key", false, true, false, true, false),
     RENEWAL_WEBHOOK_ONLY("renewal_webhook_only", false, true, false, true, false),
     NO_REFRESH_TOKEN_ROTATION("no_refresh_token_rotation", false, true, false, false, false),
+    RENEWAL_DEFAULT("renewal_default", false, true, true, false, true),
+    RENEWAL_STRICT("renewal_strict", false, true, true, false, true),
+    RENEWAL_PERMISSIVE_EXPERIMENTAL("renewal_permissive", false, true, true, false, true),
     SIGNED_METADATA("signed_metadata", false, null, true, null, null),
     CACHED("cached", false, null, true, null, null),
     COMPLETE("complete", false, true, true, false, true),
+    OFFER_EXPIRATION("offer_expiration", false, true, true, false, true),
     ENCRYPTION("encryption", false, false, true, false, true),
     HSM("hsm", true, null, true, null, null),
     MANAGEMENT_KEYCLOAK("management_keycloak", false, null, false, false, null),
     MULTI_SIGNING_KEYS("multi_signing_keys", false, null, null, null, null),
+    RENEWAL_SIGNING_KEYS("renewal_signing_keys", false, true, true, false, true),
     CRYPTO_AGILITY("crypto_agility", false, null, null, null, null);
 
     private static final long CACHED_TRUST_REGISTRY_MAX_CACHE_SIZE = 1_000;
@@ -76,11 +81,17 @@ public enum IssuerVariant {
             config.setTrustRegistryMaxCacheTtlSeconds(CACHED_TRUST_REGISTRY_MAX_CACHE_TTL_SECONDS);
             config.setTrustRegistryClockSkewBufferSeconds(CACHED_TRUST_REGISTRY_CLOCK_SKEW_BUFFER_SECONDS);
         }
-        if (this == MULTI_SIGNING_KEYS) {
-            config.setMultipleSigningKeys(true);
-        }
+        config.setMultipleSigningKeys(template.isMultipleSigningKeys()
+                || this == MULTI_SIGNING_KEYS || this == RENEWAL_SIGNING_KEYS);
         if (this == NO_REFRESH_TOKEN_ROTATION) {
             config.setAllowRefreshTokenRotation(false);
+        }
+        if (this == RENEWAL_DEFAULT) {
+            config.setEnableSuspendedRenewal(null);
+        } else if (this == RENEWAL_STRICT) {
+            config.setEnableSuspendedRenewal(false);
+        } else if (this == RENEWAL_PERMISSIVE_EXPERIMENTAL) {
+            config.setEnableSuspendedRenewal(true);
         }
         return config;
     }
@@ -95,8 +106,8 @@ public enum IssuerVariant {
         target.setEnableJwtAuth(source.isEnableJwtAuth());
         target.setEncryptionEnforce(source.isEncryptionEnforce());
         target.setEnableHsm(source.isEnableHsm());
-        target.setMultipleSigningKeys(source.isMultipleSigningKeys());
         target.setAllowRefreshTokenRotation(source.isAllowRefreshTokenRotation());
+        target.setEnableSuspendedRenewal(source.getEnableSuspendedRenewal());
         target.setTrustRegistryMaxCacheSize(source.getTrustRegistryMaxCacheSize());
         target.setTrustRegistryMaxCacheTtlSeconds(source.getTrustRegistryMaxCacheTtlSeconds());
         target.setTrustRegistryClockSkewBufferSeconds(source.getTrustRegistryClockSkewBufferSeconds());
