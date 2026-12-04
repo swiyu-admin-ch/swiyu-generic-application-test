@@ -7,8 +7,11 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.BaseTest;
 import ch.admin.bj.swiyu.swiyu_test_wallet.CompleteEnvironmentTestConfiguration;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialConfigurationFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.api_error.ApiErrorAssert;
+import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.credential_response.CredentialResponseAssert;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.WalletBatchEntry;
+import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.WalletProfile;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
@@ -105,6 +108,71 @@ class IssuerOfferExpiryTest extends BaseTest {
                 .isEmpty();
         assertThat(issuerManager.getStatusById(offer.getManagementId()).getStatus())
                 .isEqualTo(CredentialStatusType.EXPIRED);
+    }
+
+    @Test
+    @DisplayName("EIDOMNI-1612 Credential Issuer rejects expired deferred offers before any management status check")
+    @XrayTest(
+            key = "EIDOMNI-1612",
+            summary = "Credential Issuer rejects expired deferred offers before any management status check",
+            description = """
+                    Given a DEFERRED Credential Offer whose deadline has passed while the Wallet's access token remains valid.
+                    When the Wallet sends a Deferred Credential Request before any Management API status lookup.
+                    Then the Credential Issuer returns HTTP 400 credential_request_denied, persists EXPIRED, and issues no Credential.
+                    Spec: OID4VCI 1.0 §9.3 and Swiss issuance profile §9. Offer expiration: EIDOMNI-1612.
+                    """
+    )
+    @Tag(ReportingTags.EDGE_CASE)
+    @Tag(ReportingTags.UCI_I1_ISSUING_VERIFIABLE_CREDENTIALS)
+    @Tag(ReportingTags.UCI_I1B_CREATE_DEFERRED_VERIFIABLE_CREDENTIALS)
+    @Tag(ReportingTags.UCI_C3_UPDATE_THE_STATUS_OF_AN_OFFER_OR_VC)
+    void deferredCredentialRequest_whenOfferExpiredAndTokenValid_thenDeniedAndOfferExpired() throws SQLException {
+        // Given a pending transaction with only the offer deadline moved into the past.
+        wallet.setProfile(WalletProfile.swiss());
+        final var offer = issuerManager.createDeferredCredentialOffer(CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT);
+        final var batchEntry = wallet.collectTransactionIdFromDeferredOffer(toUri(offer.getOfferDeeplink()));
+        CredentialResponseAssert.assertThat(batchEntry.getCredentialResponse())
+                .hasCode(202);
+        expireOffer(offer);
+
+        // Read persisted state directly because the Management API status lookup can expire the offer itself.
+        final String schema = currentIssuer.imageConfig().getDbSchema();
+        try (var statement = connection.prepareStatement("""
+                SELECT offer.credential_status, management.access_token_expiration_timestamp
+                FROM %s.credential_offer offer
+                JOIN %s.credential_management management ON management.id = offer.credential_management_id
+                WHERE offer.id = ? AND management.id = ?
+                """.formatted(schema, schema))) {
+            statement.setObject(1, offer.getOfferId());
+            statement.setObject(2, offer.getManagementId());
+            try (var state = statement.executeQuery()) {
+                assertThat(state.next())
+                        .isTrue();
+                assertThat(state.getString("credential_status"))
+                        .isEqualTo(CredentialStatusType.DEFERRED.name());
+                assertThat(state.getLong("access_token_expiration_timestamp"))
+                        .isGreaterThan(Instant.now().getEpochSecond());
+            }
+
+            // When the Wallet polls the Deferred Credential Endpoint.
+            final var rejection = assertThrows(HttpClientErrorException.class,
+                    () -> wallet.getCredentialFromTransactionId(batchEntry),
+                    () -> "Expected the expired offer to be rejected, but the issuer returned HTTP "
+                            + batchEntry.getCredentialResponse().getStatus());
+
+            // Then the poll itself rejects the request and persists the expiration.
+            ApiErrorAssert.assertThat(rejection)
+                    .hasStatus(400)
+                    .hasError("credential_request_denied");
+            assertThat(batchEntry.getIssuedCredentials())
+                    .isEmpty();
+            try (var state = statement.executeQuery()) {
+                assertThat(state.next())
+                        .isTrue();
+                assertThat(state.getString("credential_status"))
+                        .isEqualTo(CredentialStatusType.EXPIRED.name());
+            }
+        }
     }
 
     /** Moves only this offer's deadline into the past; no scheduler or concurrent request is involved. */
