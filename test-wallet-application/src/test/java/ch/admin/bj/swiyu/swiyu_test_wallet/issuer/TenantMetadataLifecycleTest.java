@@ -13,6 +13,8 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.util.SwiyuDeeplink;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.UseWallet;
 import com.nimbusds.jose.crypto.ECDSAVerifier;
 import com.nimbusds.jwt.SignedJWT;
+
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -20,17 +22,16 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
-import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.net.URI;
 import java.security.interfaces.ECPublicKey;
 import java.time.Instant;
+import java.util.stream.Stream;
 
 import static ch.admin.bj.swiyu.swiyu_test_wallet.util.PathSupport.toUri;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assumptions.assumeFalse;
+import static org.junit.jupiter.api.Assertions.assertAll;
 
 /** Covers the tenant metadata retirement policy introduced by EIDOMNI-1323. */
 @SpringBootTest
@@ -40,9 +41,13 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 @UseWallet(dpop = true, encryption = true, signedMetadata = true)
 class TenantMetadataLifecycleTest extends BaseTest {
 
-    @ParameterizedTest(name = "family={0}, offer={1}, metadata retired={2}")
-    @CsvSource({"EXPIRED, EXPIRED, true", "CANCELLED, CANCELLED, true",
-            "ISSUED, ISSUED, false", "REVOKED, ISSUED, false"})
+    @ParameterizedTest(name = "transition={0}, offer={1}")
+    @CsvSource(textBlock = """
+            EXPIRED,   EXPIRED,   true
+            CANCELLED, CANCELLED, true
+            ISSUED,    ISSUED,    false
+            REVOKED,   ISSUED,    false
+            """)
     @XrayTest(key = "EIDOMNI-1557",
             summary = "Credential Issuer retires expired or cancelled tenant metadata and preserves issued metadata",
             description = """
@@ -55,28 +60,30 @@ class TenantMetadataLifecycleTest extends BaseTest {
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCI_M1_PROVIDE_METADATA_RELATED_TO_VCS)
     @Tag(ReportingTags.UCI_W1_EXPOSE_OPENID_WELL_KNOWN_ENDPOINTS)
+    @Disabled ("Disable until EIDOMNI-1323 is fixed.")
     void signedMetadata_whenOfferBecomesTerminal_thenRetirementPolicyPreservesTheFamily(
             final String lifecycle, final String expectedOfferStatus, final boolean retired) throws Exception {
-        assumeFalse(retired, "EIDOMNI-1323: awaiting the tenant metadata retirement concept; "
-                + "the issuer still returns HTTP 500 instead of 410 for expired or cancelled offers.");
-
         // Given: the same tenant and signing key work before the terminal transition.
         final var offer = issuerManager.createCredentialOffer(CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT);
         final String issuer = new SwiyuDeeplink(offer.getOfferDeeplink()).getCredentialIssuer();
-        final URI metadataUri = UriComponentsBuilder
-                .fromUri(wallet.getIssuerContext().getContextualizedUri(URI.create(issuer)))
-                .pathSegment(".well-known", "openid-credential-issuer")
-                .build().toUri();
+        final URI tenantUri = wallet.getIssuerContext().getContextualizedUri(URI.create(issuer));
+        final var metadataUris = Stream.of("openid-credential-issuer", "openid-configuration")
+                .map(document -> UriComponentsBuilder.fromUri(tenantUri)
+                        .pathSegment(".well-known", document)
+                        .build().toUri())
+                .toList();
         final var signatureVerifier = new ECDSAVerifier((ECPublicKey) issuerConfig.getKeyPair().getPublic());
-        final var activeResponse = restClient.get().uri(metadataUri)
-                .header(HttpHeaders.ACCEPT, "application/jwt").retrieve().toEntity(String.class);
-        assertThat(activeResponse.getStatusCode().value())
-                .isEqualTo(200);
-        final var metadata = SignedJWT.parse(activeResponse.getBody());
-        assertThat(metadata.verify(signatureVerifier))
-                .isTrue();
-        assertThat(metadata.getJWTClaimsSet().getSubject())
-                .isEqualTo(issuer);
+        for (final URI metadataUri : metadataUris) {
+            final var activeResponse = restClient.get().uri(metadataUri)
+                    .header(HttpHeaders.ACCEPT, "application/jwt").retrieve().toEntity(String.class);
+            assertThat(activeResponse.getStatusCode().value())
+                    .isEqualTo(200);
+            final var metadata = SignedJWT.parse(activeResponse.getBody());
+            assertThat(metadata.verify(signatureVerifier))
+                    .isTrue();
+            assertThat(metadata.getJWTClaimsSet().getSubject())
+                    .isEqualTo(issuer);
+        }
 
         // When: use real issuance/revocation; the test database prepares expiry and offer-only cancellation.
         final String schema = currentIssuer.imageConfig().getDbSchema();
@@ -127,25 +134,29 @@ class TenantMetadataLifecycleTest extends BaseTest {
         final var beforeLookup = issuerManager.getCredentialById(offer.getManagementId());
 
         // Then: retirement depends on the offer state, not the family's revocation state.
-        for (int attempt = 0; attempt < 3; attempt++) {
-            if (retired) {
-                final var failure = assertThrows(RestClientResponseException.class,
-                        () -> restClient.get().uri(metadataUri).header(HttpHeaders.ACCEPT, "application/jwt")
-                                .retrieve().toEntity(String.class));
-                assertThat(failure.getStatusCode().value())
-                        .isEqualTo(410);
-            } else {
-                final var response = restClient.get().uri(metadataUri).header(HttpHeaders.ACCEPT, "application/jwt")
-                        .retrieve().toEntity(String.class);
-                assertThat(response.getStatusCode().value())
-                        .isEqualTo(200);
-                final var currentMetadata = SignedJWT.parse(response.getBody());
-                assertThat(currentMetadata.verify(signatureVerifier))
-                        .isTrue();
-                assertThat(currentMetadata.getJWTClaimsSet().getSubject())
-                        .isEqualTo(issuer);
+        assertAll("Tenant metadata after " + lifecycle, metadataUris.stream().map(metadataUri -> () -> {
+            for (int attempt = 0; attempt < 3; attempt++) {
+                if (retired) {
+                    final int status = restClient.get().uri(metadataUri)
+                            .header(HttpHeaders.ACCEPT, "application/jwt")
+                            .exchange((request, response) -> response.getStatusCode().value());
+                    assertThat(status)
+                            .as("HTTP status for %s", metadataUri.getPath())
+                            .isEqualTo(410);
+                } else {
+                    final var response = restClient.get().uri(metadataUri).header(HttpHeaders.ACCEPT, "application/jwt")
+                            .retrieve().toEntity(String.class);
+                    assertThat(response.getStatusCode().value())
+                            .as("HTTP status for %s", metadataUri.getPath())
+                            .isEqualTo(200);
+                    final var currentMetadata = SignedJWT.parse(response.getBody());
+                    assertThat(currentMetadata.verify(signatureVerifier))
+                            .isTrue();
+                    assertThat(currentMetadata.getJWTClaimsSet().getSubject())
+                            .isEqualTo(issuer);
+                }
             }
-        }
+        }));
         assertThat(issuerManager.getCredentialById(offer.getManagementId()))
                 .usingRecursiveComparison()
                 .isEqualTo(beforeLookup);

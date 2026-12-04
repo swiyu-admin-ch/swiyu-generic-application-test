@@ -121,7 +121,10 @@ class BusinessIssuerRenewalErrorTest extends BaseTest {
                     .hasSize(1);
 
             await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
-                final var renewalLogs = issuerContainer.getLogs().substring(logOffset).lines()
+                // The text layout can put the renewal message on an indented line after the logger.
+                final var renewalLogs = issuerContainer.getLogs().substring(logOffset)
+                        .replaceAll("(BusinessIssuerRenewalApiClient.*? -)\\h*\\R\\h+(?=Renewal request to )", "$1 ")
+                        .lines()
                         .filter(line -> line.contains("BusinessIssuerRenewalApiClient"))
                         .filter(line -> line.contains("Renewal request to "))
                         .toList();

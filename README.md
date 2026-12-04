@@ -111,6 +111,57 @@ These are automatically managed by Maven via `pom.xml`.
 
 Note that container ports are dynamically mapped by Testcontainers, minimizing the risk of local port conflicts.
 
+## Docker Compose startup test
+
+Run `./scripts/test-compose.sh` from the repository root with Docker Compose and `curl` available. The script starts
+`compose.yaml` in an isolated project with dynamically assigned host ports. It checks the PostgreSQL and MockServer
+health checks and waits for HTTP 200 from the Issuer and Verifier health endpoints. It prints container status and logs
+on failure and removes the test project's containers, network, and database volume on exit.
+
+The script runs independently of Maven. To test specific images, set `ISSUER_IMAGE_NAME`, `ISSUER_IMAGE_TAG`,
+`VERIFIER_IMAGE_NAME`, and `VERIFIER_IMAGE_TAG` before running it.
+
+On ARM hosts with AMD64 emulation enabled, pull the `linux/amd64` images before starting the test.
+
+```bash
+docker pull --platform linux/amd64 ghcr.io/swiyu-admin-ch/swiyu-issuer:dev
+docker pull --platform linux/amd64 ghcr.io/swiyu-admin-ch/swiyu-verifier:dev
+./scripts/test-compose.sh
+```
+
+## Official Docker Compose sample smoke tests
+
+Run these checks from the repository root with Docker Compose (supporting `!reset` and `!override`), `curl`, `jq`, and
+`git`. The examples assume the component repositories are sibling checkouts. The component images run as `linux/amd64`,
+so enable AMD64 emulation when testing on an ARM host.
+
+```bash
+./scripts/test-sample-compose.sh issuer ../swiyu-issuer/sample.compose.yml
+./scripts/test-sample-compose.sh verifier ../swiyu-verifier/sample.compose.yml
+./scripts/test-sample-compose.sh issuer ../swiyu-issuer/sample.compose.yml --image ghcr.io/swiyu-admin-ch/swiyu-issuer:stable
+```
+
+Each check uses the sample's declared image by default. It starts the sample in an isolated Compose project with local
+test fixtures, verifies PostgreSQL health and application readiness, and reads the sample metadata. The Issuer check
+creates an offer and reads back `OFFERED`. The Verifier check creates a verification and reads back `PENDING`.
+
+To run the complete Wallet journey, use JDK 25 or newer and pass the Issuer GHCR tag first and the Verifier tag second.
+Both samples start in the same Compose project with a local MockServer for DID resolution.
+
+```bash
+./scripts/run-sample-tests.sh 5.1.1 5.1.1
+```
+
+The Wallet collects one SD-JWT credential through the Pre-Authorized Code Flow, then presents it in a signed DCQL
+flow using `direct_post.jwt`. The test reads `ISSUED` from the Issuer and `SUCCESS` from the Verifier. The log records
+each protocol step, one line per Wallet HTTP response, the sample commits, and the executed image digests. On failure,
+the runner prints the failed phase and saves detailed diagnostics under `target/sample-logs/`.
+
+The **Docker Compose Sample Smoke Tests** workflow runs the individual checks with the declared image and with `:stable`
+daily at 04:00 UTC and on demand. It also runs the complete Wallet journey with `:stable` by default. A manual dispatch
+can select both image tags for that journey. To reproduce an individual check, check out the recorded sample commit and
+pass `--image <repository>@<digest>`.
+
 ## Project Structure
 
 This is a **multi-module Maven project** organized as follows:
