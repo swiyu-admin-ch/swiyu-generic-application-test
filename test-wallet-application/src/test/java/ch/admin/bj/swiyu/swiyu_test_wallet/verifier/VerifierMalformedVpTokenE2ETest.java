@@ -1,14 +1,18 @@
 package ch.admin.bj.swiyu.swiyu_test_wallet.verifier;
 
 import app.getxray.xray.junit.customjunitxml.annotations.XrayTest;
+import ch.admin.bj.swiyu.gen.issuer.model.CredentialWithDeeplinkResponse;
 import ch.admin.bj.swiyu.gen.verifier.model.ManagementResponse;
 import ch.admin.bj.swiyu.gen.verifier.model.RequestObject;
 import ch.admin.bj.swiyu.swiyu_test_wallet.BaseTest;
 import ch.admin.bj.swiyu.swiyu_test_wallet.CompleteEnvironmentTestConfiguration;
+import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialConfigurationFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.api_error.ApiErrorAssert;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.UseWallet;
+import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.WalletBatchEntry;
 import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -19,6 +23,7 @@ import org.springframework.web.client.HttpClientErrorException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -26,6 +31,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Stream;
 
+import static ch.admin.bj.swiyu.swiyu_test_wallet.util.PathSupport.toUri;
 import static ch.admin.bj.swiyu.swiyu_test_wallet.verifier.VerificationRequests.DEFAULT_CREDENTIAL_ID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -39,10 +45,13 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  * and the verification ends FAILED. Error descriptions are the ones of the Verifier image {@code main} (EIDOMNI-1120,
  * EIDOMNI-1212). Example 4 is covered by {@code VerifierDcqlVctMismatchE2ETest}.
  *
- * <p>Only this black-box regression belongs at E2E level. The other malformed shapes (empty array, missing id, non-JSON
- * {@code vp_token}, non SD-JWT Presentation, unsupported {@code SWIYU-API-Version}, stored verification without DCQL
- * query) are Verifier-internal parsing, validation, and persistence risks: they belong to Verifier unit and integration
- * tests.
+ * <p>Example 3 (a stored verification without DCQL query) is kept here because it still fails on the Verifier image
+ * {@code main} (measured 2026-12-04): HTTP 410 while the verification stays PENDING. It is a persistence risk that belongs
+ * to a Verifier integration test with a real database; until one exists, this test is the evidence of the defect.
+ *
+ * <p>The other malformed shapes (empty array, missing id, non-JSON {@code vp_token}, non SD-JWT Presentation,
+ * unsupported {@code SWIYU-API-Version}) pass on {@code main} and are Verifier-internal parsing and validation risks: they
+ * belong to Verifier unit and integration tests.
  *
  * <p>The Wallet is Swiss-conformant ({@code direct_post.jwt}, Swiss verification profile §8). The {@code direct_post}
  * variant reproduces the exact pentest request on a verification created with {@code response_mode=direct_post}.
@@ -124,6 +133,51 @@ class VerifierMalformedVpTokenE2ETest extends BaseTest {
                 .isEqualTo(callbacksBefore + 1);
     }
 
+    @Test
+    @XrayTest(
+            key = "EIDOMNI-XXX",
+            summary = "Verifier rejects a presentation for a stored verification without DCQL query and fails it",
+            description = """
+                    Given a pending verification whose stored dcql_query is null, as a verification created before DCQL became mandatory.
+                    When the Wallet sends a valid encrypted holder-bound DCQL presentation with SWIYU-API-Version 2.
+                    Then the Verifier answers HTTP 400 invalid_presentation_submission (never 500), the verification is FAILED without claims, and one callback is sent.
+                    Spec: OID4VP 1.0 §8.6; pentest INF-SRC-22 example 3; expected result is the Verifier's own contract (DcqlPresentationVerificationService, EIDOMNI-1120). The legacy row is simulated in the Verifier database, as migration V2.0.0 keeps pending rows without dcql_query.
+                    """)
+    @Tag(ReportingTags.EDGE_CASE)
+    @Tag(ReportingTags.UCV_O2E_TRIGGER_WEBHOOK_CALLBACK)
+    void presentation_whenStoredVerificationHasNoDcqlQuery_thenInvalidPresentationSubmissionAndVerificationFails()
+            throws SQLException {
+        // Given
+        final CredentialWithDeeplinkResponse offer = issuerManager.createCredentialOffer(
+                CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT);
+        final WalletBatchEntry credentials = wallet.collectOffer(toUri(offer.getOfferDeeplink()));
+        final ManagementResponse verification = createVerification(Transport.DIRECT_POST_JWT);
+        final RequestObject requestObject = wallet.getVerificationRequestObject(verification.getVerificationDeeplink());
+        final String presentation = credentials.createSelectiveDisclosurePresentationForSdJwtIndex(0, requestObject);
+        clearStoredDcqlQuery(verification.getId());
+        final int callbacksBefore = awaitStableVerifierCallbacks();
+
+        // When
+        final HttpClientErrorException error = assertThrows(HttpClientErrorException.class,
+                () -> wallet.respondToVerificationWithVpTokens(requestObject, List.of(presentation)),
+                "The Verifier must answer 4xx, never 5xx");
+        final JsonNode result = readManagement(verification.getId());
+
+        // Then
+        ApiErrorAssert.assertThat(error)
+                .hasStatus(400)
+                .hasError("invalid_transaction_data")
+                .hasErrorCode("invalid_presentation_submission")
+                .hasErrorDescription("No DCQL query configured for this verification request");
+        assertThat(result.path("state").asText())
+                .isEqualTo("FAILED");
+        assertThat(result.at("/wallet_response/credential_subject_data").isMissingNode())
+                .isTrue();
+        awaitOneVerifierCallback(callbacksBefore);
+        assertThat(awaitStableVerifierCallbacks())
+                .isEqualTo(callbacksBefore + 1);
+    }
+
     private ManagementResponse createVerification(final Transport transport) {
         final var request = verifierManager.verificationRequest()
                 .acceptedIssuerDid(issuerConfig.getIssuerDid())
@@ -141,6 +195,18 @@ class VerifierMalformedVpTokenE2ETest extends BaseTest {
         payload.put("vp_token", vpToken);
         payload.put("state", requestObject.getState());
         wallet.respondToVerificationWithEncryptedPayload(requestObject, JSON.writeValueAsString(payload));
+    }
+
+    /** Simulates a verification stored before DCQL was mandatory (pentest INF-SRC-22 example 3). */
+    private void clearStoredDcqlQuery(final UUID verificationId) throws SQLException {
+        final String sql = "UPDATE " + currentVerifier.imageConfig().getDbSchema()
+                + ".management SET dcql_query = NULL WHERE id = ?";
+        try (var update = connection.prepareStatement(sql)) {
+            update.setObject(1, verificationId);
+            assertThat(update.executeUpdate())
+                    .as("exactly the verification under test is changed")
+                    .isEqualTo(1);
+        }
     }
 
     private JsonNode readManagement(final UUID id) {
