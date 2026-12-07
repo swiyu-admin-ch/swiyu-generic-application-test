@@ -164,6 +164,14 @@ class Tp2MockServerContractTest extends BaseTest {
                 .retrieve()
                 .body(String.class);
 
+        String latestIssuanceAuthorizationBody = client.get()
+                .uri(uriBuilder -> uriBuilder
+                        .path("/api/v2/protected-issuance-authorization-trust-statement/latest")
+                        .queryParam("sub", issuerConfig.getIssuerDid())
+                        .build())
+                .retrieve()
+                .body(String.class);
+
         String protectedIssuanceAuthorizationJti = "d6ce2b08-e91d-4504-8fe3-0f214465db25";
         String protectedIssuanceAuthorizationStatementBody = client.get()
                 .uri("/api/v2/protected-issuance-authorization-trust-statement/{jti}",
@@ -214,6 +222,13 @@ class Tp2MockServerContractTest extends BaseTest {
                 protectedVerificationAuthorizationJti
         );
         assertProtectedIssuanceAuthorizationList(issuanceAuthorizationBody);
+        List<String> latestIssuanceAuthorizations =
+                OBJECT_MAPPER.readValue(latestIssuanceAuthorizationBody, new TypeReference<>() {});
+        assertThat(latestIssuanceAuthorizations).hasSize(1);
+        assertProtectedIssuanceAuthorizationStatement(
+                latestIssuanceAuthorizations.getFirst(),
+                protectedIssuanceAuthorizationJti
+        );
         assertProtectedIssuanceAuthorizationStatement(
                 protectedIssuanceAuthorizationStatementBody,
                 protectedIssuanceAuthorizationJti

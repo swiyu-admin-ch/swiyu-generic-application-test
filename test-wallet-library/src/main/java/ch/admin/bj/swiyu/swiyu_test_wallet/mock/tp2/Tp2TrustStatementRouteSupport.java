@@ -55,6 +55,8 @@ public final class Tp2TrustStatementRouteSupport {
     public static final String IDENTITY_TRUST_STATEMENT_PATH = "/api/v2/identity-trust-statement";
     public static final String PROTECTED_ISSUANCE_AUTHORIZATION_PATH =
             "/api/v2/protected-issuance-authorization-trust-statement";
+    static final String PROTECTED_ISSUANCE_AUTHORIZATION_LATEST_PATH =
+            PROTECTED_ISSUANCE_AUTHORIZATION_PATH + "/latest";
     public static final String PROTECTED_VERIFICATION_AUTHORIZATION_PATH =
             "/api/v2/protected-verification-authorization-trust-statement";
     public static final String VERIFICATION_QUERY_PUBLIC_STATEMENT_PATH =
@@ -223,6 +225,10 @@ public final class Tp2TrustStatementRouteSupport {
                 request().withMethod("GET").withPath(PROTECTED_ISSUANCE_AUTHORIZATION_PATH + "/?"),
                 ClearType.EXPECTATIONS
         );
+        mockServerClient.clear(
+                request().withMethod("GET").withPath(PROTECTED_ISSUANCE_AUTHORIZATION_LATEST_PATH + "/?"),
+                ClearType.EXPECTATIONS
+        );
     }
 
     public void clearVerifierRoutes() {
@@ -259,11 +265,13 @@ public final class Tp2TrustStatementRouteSupport {
     }
 
     public int protectedIssuanceAuthorizationRequests() {
-        return recordedGetRequests(PROTECTED_ISSUANCE_AUTHORIZATION_PATH + "/?");
+        return recordedGetRequests(PROTECTED_ISSUANCE_AUTHORIZATION_PATH + "/?")
+                + recordedGetRequests(PROTECTED_ISSUANCE_AUTHORIZATION_LATEST_PATH + "/?");
     }
 
     public int protectedIssuanceAuthorizationRequests(String subject) {
-        return recordedGetRequestsWithQuerySubject(PROTECTED_ISSUANCE_AUTHORIZATION_PATH + "/?", subject);
+        return recordedGetRequestsWithQuerySubject(PROTECTED_ISSUANCE_AUTHORIZATION_PATH + "/?", subject)
+                + recordedGetRequestsWithQuerySubject(PROTECTED_ISSUANCE_AUTHORIZATION_LATEST_PATH + "/?", subject);
     }
 
     public int protectedVerificationAuthorizationRequests() {
@@ -351,29 +359,36 @@ public final class Tp2TrustStatementRouteSupport {
                                     String vct,
                                     SignatureMutation mutation,
                                     AtomicInteger transientFailures) {
-        mockServerClient.when(
-                        request().withMethod("GET").withPath(PROTECTED_ISSUANCE_AUTHORIZATION_PATH + "/?"),
-                        Times.unlimited(),
-                        TimeToLive.unlimited(),
-                        100
-                )
-                .respond(httpRequest -> {
-                    if (shouldFailOnce(transientFailures)) {
-                        return response()
-                                .withStatusCode(503)
-                                .withHeader("Content-Type", "application/json")
-                                .withBody("{\"error\":\"temporary piaTS fetch failure\"}");
-                    }
+        for (String path : List.of(PROTECTED_ISSUANCE_AUTHORIZATION_PATH, PROTECTED_ISSUANCE_AUTHORIZATION_LATEST_PATH)) {
+            final boolean latest = PROTECTED_ISSUANCE_AUTHORIZATION_LATEST_PATH.equals(path);
+            mockServerClient.when(
+                            request().withMethod("GET").withPath(path + "/?"),
+                            Times.unlimited(),
+                            TimeToLive.unlimited(),
+                            100
+                    )
+                    .respond(httpRequest -> {
+                        final String subject = httpRequest.getFirstQueryStringParameter("sub");
+                        if (latest && (subject == null || subject.isBlank())) {
+                            return responseFactory.badRequestResponse("sub is required");
+                        }
+                        if (shouldFailOnce(transientFailures)) {
+                            return response()
+                                    .withStatusCode(503)
+                                    .withHeader("Content-Type", "application/json")
+                                    .withBody("{\"error\":\"temporary piaTS fetch failure\"}");
+                        }
 
-                    String subject = httpRequest.getFirstQueryStringParameter("sub");
-                    String jwt = statementFactory.buildProtectedIssuanceAuthorizationStatement(
-                            subject,
-                            UUID.randomUUID().toString(),
-                            lifetime,
-                            vct
-                    );
-                    return responseFactory.jsonResponse(pagedContent(mutateJwt(jwt, mutation)));
-                });
+                        final String jwt = statementFactory.buildProtectedIssuanceAuthorizationStatement(
+                                subject,
+                                UUID.randomUUID().toString(),
+                                lifetime,
+                                vct
+                        );
+                        final String statement = mutateJwt(jwt, mutation);
+                        return responseFactory.jsonResponse(latest ? List.of(statement) : pagedContent(statement));
+                    });
+        }
     }
 
     private void registerPvaTsRoute(Duration lifetime,
