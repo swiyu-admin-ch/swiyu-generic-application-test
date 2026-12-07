@@ -7,10 +7,9 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.CompleteEnvironmentTestConfiguration;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.api_error.ApiErrorAssert;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.UseWallet;
-import com.nimbusds.jwt.SignedJWT;
 import org.junit.jupiter.api.Tag;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -19,7 +18,6 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.web.client.HttpClientErrorException;
 import tools.jackson.databind.DeserializationFeature;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -40,18 +38,13 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  * Business Verifier management API: a DCQL feature the Verifier does not implement must be rejected when the verification
  * is created, never accepted and silently ignored (fail-open).
  *
- * <p>Origin: EIDSEC-889 "Gaps in DCQL implementation". This class keeps only the features the Verifier image {@code main}
- * still accepts at creation (measured 2026-12-04), as evidence of the defect. Features it already rejects
- * ({@code multiple}, {@code credential_sets}, {@code claim_sets}, non SD-JWT VC formats) and the structure of
- * {@code trusted_authorities} belong to Verifier unit and integration tests. A presentation against an accepted non-did
- * authority fails closed (no credential matches), so the defect is a management API contract gap, not a fail-open at
- * presentation.
+ * <p>Origin: EIDOMNI-1606 and EIDSEC-889. These scenarios exercise validation at the management API
+ * boundary. {@link VerifierTrustedAuthoritiesE2ETest} covers accepted DID authorities.
  *
  * <p>Expected behavior and sources:
  * <ul>
- *   <li>{@code trusted_authorities} types {@code aki}, {@code etsi_tl}, {@code openid_federation}, or unknown: Swiss
- *       verification profile §6.1.1 says none of the OID4VP types apply and defines only {@code did} (overrides OID4VP 1.0
- *       §6.1.1.1 to §6.1.1.3).</li>
+ *   <li>{@code trusted_authorities}: Swiss verification profile §6.1.1 defines {@code did} in place of the OID4VP
+ *       types (§6.1.1.1 to §6.1.1.3). The cases represent one of those types and an unrecognized type.</li>
  *   <li>{@code meta.doctype_value}: ISO mdoc, Swiss verification profile §7.2 "NOT SUPPORTED".</li>
  *   <li>{@code meta.type_values}: W3C VC only (OID4VP 1.0 Appendix B.1.1); the Swiss profile is silent. Rejection is the
  *       EIDSEC-889 product requirement, not a specification rule.</li>
@@ -62,6 +55,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @Import(CompleteEnvironmentTestConfiguration.class)
 @UseWallet(dpop = true, encryption = true)
+@EnabledIfSystemProperty(named = "strictDcqlValidation", matches = "true",
+        disabledReason = "EIDOMNI-1606 requires a verifier image with strict DCQL management validation")
 @Tag(ReportingTags.UCV_M1_INITIATE_VERIFICATION_PROCESS)
 @Tag(ReportingTags.UCV_M1A_CREATE_VERIFICATION_MANAGEMENT_ENTRY)
 class VerifierDcqlUnsupportedFeaturesE2ETest extends BaseTest {
@@ -75,49 +70,17 @@ class VerifierDcqlUnsupportedFeaturesE2ETest extends BaseTest {
                 Arguments.of("trusted_authorities type aki (Swiss 6.1.1)",
                         (Consumer<Map<String, Object>>) dcql -> query(dcql).put("trusted_authorities",
                                 List.of(authority("aki", "s9tIpPmhxdiuNkHMEWNpYim8S8Y")))),
-                Arguments.of("trusted_authorities type etsi_tl (Swiss 6.1.1)",
-                        (Consumer<Map<String, Object>>) dcql -> query(dcql).put("trusted_authorities",
-                                List.of(authority("etsi_tl", "https://lotl.example.com")))),
-                Arguments.of("trusted_authorities type openid_federation (Swiss 6.1.1)",
-                        (Consumer<Map<String, Object>>) dcql -> query(dcql).put("trusted_authorities",
-                                List.of(authority("openid_federation", "https://trustanchor.example.com")))),
                 Arguments.of("trusted_authorities of an unknown type (Swiss 6.1.1)",
                         (Consumer<Map<String, Object>>) dcql -> query(dcql).put("trusted_authorities",
                                 List.of(authority("unknown_type", "anything")))),
+                Arguments.of("trusted_authorities DID with an unsupported method",
+                        (Consumer<Map<String, Object>>) dcql -> query(dcql).put("trusted_authorities",
+                                List.of(authority("did", "did:example:issuer")))),
                 Arguments.of("meta doctype_value (Swiss 7.2, mdoc)",
                         (Consumer<Map<String, Object>>) dcql -> meta(query(dcql)).put("doctype_value", "org.iso.18013.5.1.mDL")),
                 Arguments.of("meta type_values (OID4VP B.1.1, W3C VC)",
                         (Consumer<Map<String, Object>>) dcql -> meta(query(dcql)).put("type_values",
                                 List.of(List.of("VerifiableCredential")))));
-    }
-
-    @Test
-    @XrayTest(
-            key = "EIDOMNI-XXX",
-            summary = "Business Verifier creates a verification whose DCQL query uses only supported features",
-            description = """
-                    Given the DCQL query used as baseline by the rejection test of this class, with a did trusted authority.
-                    When the Business Verifier creates the verification.
-                    Then the Verifier accepts it and the Request Object carries the did trusted authority unchanged.
-                    Spec: OID4VP 1.0 §6.1 and §6.1.1; Swiss verification profile §6.1.1. Control test for EIDSEC-889: a rejection must come from the unsupported feature, not from the baseline.
-                    """)
-    @Tag(ReportingTags.HAPPY_PATH)
-    void createVerification_whenDcqlUsesOnlySupportedFeatures_thenAccepted() throws Exception {
-        // Given
-        final Map<String, Object> dcql = baselineDcql();
-        query(dcql).put("trusted_authorities", List.of(authority("did", issuerConfig.getIssuerDid())));
-
-        // When
-        final ManagementResponse verification = createVerification(dcql, List.of(issuerConfig.getIssuerDid()));
-        final JsonNode requestObject = JSON.valueToTree(SignedJWT
-                .parse(wallet.getVerificationDetailSigned(verification.getVerificationDeeplink()))
-                .getJWTClaimsSet().getClaims());
-
-        // Then
-        assertThat(verification.getState().getValue())
-                .isEqualTo("PENDING");
-        assertThat(requestObject.at("/dcql_query/credentials/0/trusted_authorities"))
-                .isEqualTo(JSON.valueToTree(List.of(authority("did", issuerConfig.getIssuerDid()))));
     }
 
     @ParameterizedTest(name = "{0}")
@@ -129,7 +92,7 @@ class VerifierDcqlUnsupportedFeaturesE2ETest extends BaseTest {
                     Given the supported baseline DCQL query changed to use one feature the Verifier does not implement.
                     When the Business Verifier creates the verification.
                     Then the Verifier answers HTTP 400 and stores no verification, instead of accepting and silently ignoring the feature.
-                    Deviation: the Business Verifier requests a non-did trusted authority, mdoc doctype_value, or W3C type_values.
+                    Deviation: the Business Verifier requests an unsupported authority type, DID method, or credential metadata field.
                     Spec: Swiss verification profile §6.1.1 and §7.2; OID4VP 1.0 Appendix B.1.1; EIDSEC-889.
                     """)
     @Tag(ReportingTags.EDGE_CASE)

@@ -324,14 +324,6 @@ public class Wallet {
         return credentialIssuer.postCredentialRequestWithEncryptedPayload(walletEntry, encryptedPayload);
     }
 
-    /** Sends {@code rawVpToken} verbatim as the unencrypted direct_post {@code vp_token}, for malformed-response tests. */
-    public ResponseEntity<String> respondToVerificationWithRawVpToken(
-            final RequestObject requestObject,
-            final String rawVpToken
-    ) {
-        return verifier.respondToVerificationWithRawVpToken(requestObject, rawVpToken);
-    }
-
     public ResponseEntity<String> respondToVerificationWithEncryptedPayload(
             final RequestObject requestObject,
             final String payload
