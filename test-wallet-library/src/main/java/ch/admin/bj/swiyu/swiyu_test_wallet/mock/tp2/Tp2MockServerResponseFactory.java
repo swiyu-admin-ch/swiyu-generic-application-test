@@ -79,7 +79,7 @@ final class Tp2MockServerResponseFactory {
                     ),
                     "createdAt", now,
                     "updatedAt", now
-            ));
+            )).withStatusCode(HttpStatusCode.CREATED_201.code());
         } catch (ParseException e) {
             throw new TestSupportException("Cannot parse published vqPS JWT: " + e.getMessage(), e);
         }
