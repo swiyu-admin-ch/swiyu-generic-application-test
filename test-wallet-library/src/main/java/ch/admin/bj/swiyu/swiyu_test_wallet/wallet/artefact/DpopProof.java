@@ -46,6 +46,7 @@ public final class DpopProof {
         private String htm;
         private String htu;
         private String requestNonce;
+        private String initialKeyAttestation;
         private String boundAccessToken;
         private String athOverride;
         private Instant issuedAt = Instant.now();
@@ -62,6 +63,12 @@ public final class DpopProof {
         /** The server-provided DPoP nonce ({@code DPoP-Nonce}, RFC 9449 §8). */
         public Builder nonce(final String requestNonce) {
             this.requestNonce = requestNonce;
+            return this;
+        }
+
+        /** Attests the DPoP key in the initial Token Request for a Swiss attestation-required credential. */
+        public Builder keyAttestation(final String keyAttestation) {
+            this.initialKeyAttestation = keyAttestation;
             return this;
         }
 
@@ -119,10 +126,7 @@ public final class DpopProof {
         public String build() {
             try {
                 final boolean ed25519 = ed25519Key != null;
-                final JWSHeader header = new JWSHeader.Builder(ed25519 ? JWSAlgorithm.Ed25519 : JWSAlgorithm.ES256)
-                        .type(new JOSEObjectType(TYP))
-                        .jwk(ed25519 ? ed25519Key.toPublicJWK() : publicJwk)
-                        .build();
+                final JWSHeader header = createHeader(ed25519);
 
                 final JWTClaimsSet.Builder claims = new JWTClaimsSet.Builder()
                         .jwtID(jti)
@@ -147,6 +151,16 @@ public final class DpopProof {
             } catch (JOSEException e) {
                 throw new IllegalStateException("Failed to create DPoP proof", e);
             }
+        }
+
+        private JWSHeader createHeader(final boolean ed25519) {
+            final JWSHeader.Builder header = new JWSHeader.Builder(ed25519 ? JWSAlgorithm.Ed25519 : JWSAlgorithm.ES256)
+                    .type(new JOSEObjectType(TYP))
+                    .jwk(ed25519 ? ed25519Key.toPublicJWK() : publicJwk);
+            if (initialKeyAttestation != null) {
+                header.customParam("key_attestation", initialKeyAttestation);
+            }
+            return header.build();
         }
     }
 }
