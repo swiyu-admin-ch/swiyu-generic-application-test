@@ -86,7 +86,7 @@ class VerifierDcqlUnsupportedFeaturesE2ETest extends BaseTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("unsupportedFeatures")
     @XrayTest(
-            key = "EIDOMNI-XXX",
+            key = "EIDOMNI-1669",
             summary = "Business Verifier cannot create a verification whose DCQL query uses an unsupported feature",
             description = """
                     Given the supported baseline DCQL query changed to use one feature the Verifier does not implement.

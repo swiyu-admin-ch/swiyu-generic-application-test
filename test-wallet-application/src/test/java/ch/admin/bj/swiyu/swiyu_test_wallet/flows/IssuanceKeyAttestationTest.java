@@ -114,7 +114,7 @@ class IssuanceKeyAttestationTest extends BaseTest {
 
     @Test
     @XrayTest(
-            key = "EIDOMNI-XXX",
+            key = "EIDOMNI-1667",
             summary = "Credential Issuer accepts an Ed25519-signed key attestation from a trusted authority",
             description = """
                     Given a trusted attestation authority whose DID document publishes an Ed25519 assertion key.
