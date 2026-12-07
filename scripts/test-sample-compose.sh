@@ -2,18 +2,15 @@
 set -euo pipefail
 
 usage() {
-    printf 'Usage: %s <issuer|verifier> <sample.compose.yml> [--image <reference>]\n' "$0" >&2
-    printf '       %s pair <issuer-sample> <verifier-sample> <issuer-image> <verifier-image>\n' "$0" >&2
+    printf 'Usage: %s <issuer|verifier> <sample.compose.yml>\n' "$0" >&2
+    printf '       %s pair <issuer-sample> <verifier-sample>\n' "$0" >&2
     exit 2
 }
 
 component=${1:-}
 case "$component" in
-    pair) [[ $# == 5 && -n $4 && -n $5 ]] || usage ;;
-    issuer|verifier)
-        [[ $# == 2 || $# == 4 ]] || usage
-        [[ $# == 2 || ( $3 == --image && -n $4 ) ]] || usage
-        ;;
+    pair) [[ $# == 3 ]] || usage ;;
+    issuer|verifier) [[ $# == 2 ]] || usage ;;
     *) usage ;;
 esac
 
@@ -98,7 +95,7 @@ fixtures=$(
 
 # Render each sample separately because each supplies its own EXTERNAL_URL.
 prepare_sample() (
-    local sample_component=$1 sample_path=$2 image_override=$3
+    local sample_component=$1 sample_path=$2
     local service database name value sample_commit sample
     local fixture_variables=()
     local override="$work_dir/$sample_component.override.yaml"
@@ -140,9 +137,6 @@ services:
     ports: !override
       - "127.0.0.1::8080"
 EOF
-    if [[ -n $image_override ]]; then
-        printf '    image: %s\n' "$(jq -n --arg image "$image_override" '$image')" >> "$override"
-    fi
     if [[ $component == pair && $sample_component == verifier ]]; then
         cat >> "$override" <<'EOF'
     environment:
@@ -174,11 +168,11 @@ EOF
 
 phase=compose-config
 if [[ $component == pair ]]; then
-    prepare_sample issuer "$2" "$4"
-    prepare_sample verifier "$3" "$5"
+    prepare_sample issuer "$2"
+    prepare_sample verifier "$3"
     sample_configs=("$work_dir/issuer.json" "$work_dir/verifier.json")
 else
-    prepare_sample "$component" "$2" "${4:-}"
+    prepare_sample "$component" "$2"
     sample_configs=("$work_dir/$component.json")
 fi
 for sample_config in "${sample_configs[@]}"; do
