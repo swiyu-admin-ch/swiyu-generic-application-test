@@ -46,7 +46,7 @@ class TenantMetadataLifecycleTest extends BaseTest {
 
     @Test
     @XrayTest(
-            key = "EIDOMNI-XXX",
+            key = "EIDOMNI-1666",
             summary = "Credential Issuer retires both tenant metadata documents after credential revocation",
             description = """
                     Given an issued credential and a tenant serving signed Credential Issuer and Authorization Server metadata.

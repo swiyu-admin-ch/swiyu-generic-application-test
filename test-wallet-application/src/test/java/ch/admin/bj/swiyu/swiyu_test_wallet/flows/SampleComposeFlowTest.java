@@ -35,7 +35,7 @@ class SampleComposeFlowTest {
 
     @Test
     @XrayTest(
-            key = "EIDOMNI-XXX",
+            key = "EIDOMNI-1639",
             summary = "The Wallet collects and presents a Credential using the Compose samples",
             description = """
                     Given the published Issuer and Verifier samples are running.

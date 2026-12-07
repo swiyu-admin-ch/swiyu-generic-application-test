@@ -55,7 +55,7 @@ class VerifierMalformedVpTokenE2ETest extends BaseTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("pentestNullEntries")
     @XrayTest(
-            key = "EIDOMNI-XXX",
+            key = "EIDOMNI-1668",
             summary = "Verifier rejects a vp_token whose entry for the requested id is null and fails the verification",
             description = """
                     Given a pending DCQL verification with one Credential Query and the direct_post.jwt response mode.
