@@ -65,4 +65,30 @@ public class IssuerMetadataFixtures {
             throw new IllegalStateException("Failed to build crypto-agility issuer metadata", exception);
         }
     }
+
+    /**
+     * Isolated business-test metadata: two real credential types rather than two configuration IDs for one VCT.
+     * The standard fixture is intentionally unchanged.
+     */
+    @SuppressWarnings("PMD.AvoidUsingOctalValues")
+    public static MountableFile businessTypesMetadata() {
+        try (InputStream metadata = IssuerMetadataFixtures.class.getResourceAsStream("/" + STANDARD_METADATA)) {
+            if (metadata == null) {
+                throw new IllegalStateException("Missing issuer metadata fixture: " + STANDARD_METADATA);
+            }
+            final JsonObject root;
+            try (InputStreamReader reader = new InputStreamReader(metadata, StandardCharsets.UTF_8)) {
+                root = JsonParser.parseReader(reader).getAsJsonObject();
+            }
+            root.getAsJsonObject("credential_configurations_supported")
+                    .getAsJsonObject("bound_identity_profile_sd_jwt")
+                    .addProperty("vct", "${external-url}/oid4vci/vct/business-identity-v01");
+            final Path generatedMetadata = Files.createTempFile("issuer-business-types-metadata-", ".json");
+            Files.writeString(generatedMetadata, root.toString(), StandardCharsets.UTF_8);
+            generatedMetadata.toFile().deleteOnExit();
+            return MountableFile.forHostPath(generatedMetadata, 0444);
+        } catch (IOException exception) {
+            throw new IllegalStateException("Failed to build isolated business types metadata", exception);
+        }
+    }
 }
