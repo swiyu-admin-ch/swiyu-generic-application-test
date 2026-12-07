@@ -138,18 +138,17 @@ so enable AMD64 emulation when testing on an ARM host.
 ```bash
 ./scripts/test-sample-compose.sh issuer ../swiyu-issuer/sample.compose.yml
 ./scripts/test-sample-compose.sh verifier ../swiyu-verifier/sample.compose.yml
-./scripts/test-sample-compose.sh issuer ../swiyu-issuer/sample.compose.yml --image ghcr.io/swiyu-admin-ch/swiyu-issuer:stable
 ```
 
-Each check uses the sample's declared image by default. It starts the sample in an isolated Compose project with local
+Each check uses the image declared in the sample. It starts the sample in an isolated Compose project with local
 test fixtures, verifies PostgreSQL health and application readiness, and reads the sample metadata. The Issuer check
 creates an offer and reads back `OFFERED`. The Verifier check creates a verification and reads back `PENDING`.
 
-To run the complete Wallet journey, use JDK 25 or newer and pass the Issuer GHCR tag first and the Verifier tag second.
-Both samples start in the same Compose project with a local MockServer for DID resolution.
+To run the complete Wallet journey, use JDK 25 or newer. Both samples start with their declared images in the same
+Compose project with a local MockServer for DID resolution.
 
 ```bash
-./scripts/run-sample-tests.sh 5.1.1 5.1.1
+./scripts/run-sample-tests.sh
 ```
 
 The Wallet collects one SD-JWT credential through the Pre-Authorized Code Flow, then presents it in a signed DCQL
@@ -157,10 +156,9 @@ flow using `direct_post.jwt`. The test reads `ISSUED` from the Issuer and `SUCCE
 each protocol step, one line per Wallet HTTP response, the sample commits, and the executed image digests. On failure,
 the runner prints the failed phase and saves detailed diagnostics under `target/sample-logs/`.
 
-The **Docker Compose Sample Smoke Tests** workflow runs the individual checks with the declared image and with `:stable`
-daily at 04:00 UTC and on demand. It also runs the complete Wallet journey with `:stable` by default. A manual dispatch
-can select both image tags for that journey. To reproduce an individual check, check out the recorded sample commit and
-pass `--image <repository>@<digest>`.
+The **Docker Compose Sample Smoke Tests** workflow runs one complete Wallet journey daily at 04:00 UTC and on demand.
+It uses the image references in the checked-out samples without overriding their versions. The run summary records the
+sample commits, image references, and executed image digests.
 
 ## Project Structure
 
