@@ -91,7 +91,8 @@ class DeferredCredentialValidityTest extends BaseTest {
         issuerManager.verifyStatus(offer.getManagementId(), CredentialStatusType.DEFERRED);
 
         // When
-        final var update = issuerManager.updateCredentialForDeferredFlowRequestCreation(offer.getManagementId(), Map.of(
+        final var update = issuerManager.updateCredentialForDeferredFlowV2(offer.getManagementId(), Map.of(
+                "deferred_offer_ready", true,
                 "credential_subject_data", updatedClaims,
                 "credential_valid_from", updatedValidFrom.toString(),
                 "credential_valid_until", updatedValidUntil.toString()));
