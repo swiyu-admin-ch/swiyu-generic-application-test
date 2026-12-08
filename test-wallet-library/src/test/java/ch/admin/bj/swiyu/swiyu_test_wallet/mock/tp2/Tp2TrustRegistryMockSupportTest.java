@@ -1,6 +1,7 @@
 package ch.admin.bj.swiyu.swiyu_test_wallet.mock.tp2;
 
 import ch.admin.bj.swiyu.swiyu_test_wallet.config.TrustConfig;
+import ch.admin.bj.swiyu.swiyu_test_wallet.config.VerifierConfig;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.TestConstants;
 import ch.admin.bj.swiyu.swiyu_test_wallet.issuer.IssuerConfig;
 import com.google.gson.JsonArray;
@@ -485,5 +486,28 @@ class Tp2TrustRegistryMockSupportTest {
     private void assertProtectedVctValues(Object vctValues) {
         assertThat(vctValues).isEqualTo(List.of(PROTECTED_VCT));
         assertProtectedVctUrl((String) ((List<?>) vctValues).getFirst());
+    }
+    @Test
+    void latestPvaTs_whenSubjectMatches_thenResponseContainsAnUnpagedListOfStatements() throws ParseException {
+        final String verifierDid = "did:webvh:QmYyQSo1c1Ym7orWxLYvCrzRLZad5ZxQ8HkBLyEE4RRAA3:identifier.admin.ch:api:v1:did";
+        final var factory = new Tp2TrustRegistryStatementFactory(
+                issuerConfig, VerifierConfig.builder().verifierDid(verifierDid).build(), trustConfig);
+        final var request = HttpRequest.request()
+                .withPath(Tp2TrustStatementRouteSupport.PROTECTED_VERIFICATION_AUTHORIZATION_LATEST_PATH)
+                .withQueryStringParameter("sub", verifierDid);
+
+        final var response = Tp2TrustRegistryMockServerConfigurer
+                .latestProtectedVerificationAuthorizationResponse(request, factory, responseFactory);
+
+        assertThat(response.getStatusCode())
+                .isEqualTo(200);
+        final var statements = JsonParser.parseString(response.getBodyAsString()).getAsJsonArray();
+        assertThat(statements)
+                .hasSize(1);
+        final var statement = SignedJWT.parse(statements.get(0).getAsString());
+        assertThat(statement.getJWTClaimsSet().getSubject())
+                .isEqualTo(verifierDid);
+        assertThat(statement.getHeader().getType().toString())
+                .isEqualTo("swiyu-protected-verification-authorization-trust-statement+jwt");
     }
 }
