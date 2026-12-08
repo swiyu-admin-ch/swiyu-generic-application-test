@@ -24,7 +24,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.util.UriComponentsBuilder;
 import tools.jackson.databind.JsonNode;
@@ -276,7 +276,7 @@ class SignedMetadataTest extends BaseTest {
                 .when(modifiedWalletEntry)
                 .getIssuerUri();
 
-        assertThrows(HttpServerErrorException.InternalServerError.class, () ->
+        assertThrows(HttpClientErrorException.NotFound.class, () ->
                 wallet.getIssuerWellKnownMetadata(modifiedWalletEntry)
         );
     }
