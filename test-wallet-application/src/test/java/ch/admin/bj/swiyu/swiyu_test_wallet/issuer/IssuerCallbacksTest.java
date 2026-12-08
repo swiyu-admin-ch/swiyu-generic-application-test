@@ -161,7 +161,7 @@ class IssuerCallbacksTest extends BaseTest {
 
     @Test
     @XrayTest(
-            key = "EIDOMNI-XXX",
+            key = "EIDOMNI-1665",
             summary = "Credential Issuer rejects an invalid jwt key proof without publishing an issuance error callback",
             description = """
                     Given a bound Credential Offer and its access token.

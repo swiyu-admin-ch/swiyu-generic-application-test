@@ -63,8 +63,7 @@ class VerifierDcqlVctMismatchE2ETest extends BaseTest {
 
         final DcqlQueryDto otherVctQuery = defaultDcqlQuery(List.of(dcqlClaim("name")), true);
         otherVctQuery.getCredentials().getFirst().meta(new DcqlCredentialMetaDto()
-                .vctValues(List.of(OTHER_VCT))
-                .typeValues(null));
+                .vctValues(List.of(OTHER_VCT)));
         final ManagementResponse verification = verifierManager.verificationRequest()
                 .acceptedIssuerDid(issuerConfig.getIssuerDid())
                 .dcqlQuery(otherVctQuery)
@@ -85,7 +84,8 @@ class VerifierDcqlVctMismatchE2ETest extends BaseTest {
         ApiErrorAssert.assertThat(exception)
                 .hasStatus(400)
                 .hasError("invalid_transaction_data")
-                .hasDetail("invalid_presentation_submission");
+                .hasDetail("invalid_presentation_submission")
+                .hasErrorCode("invalid_presentation_submission");
         final ManagementResponse failedVerification = verifierManager.verifyState(
                 verification.getId(), VerificationStatus.FAILED);
         assertThat(failedVerification.getWalletResponse().getCredentialSubjectData())

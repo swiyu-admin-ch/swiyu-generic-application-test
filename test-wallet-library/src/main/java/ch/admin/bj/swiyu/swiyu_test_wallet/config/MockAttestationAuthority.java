@@ -1,13 +1,14 @@
 package ch.admin.bj.swiyu.swiyu_test_wallet.config;
 
-import com.nimbusds.jose.jwk.ECKey;
+import com.nimbusds.jose.JOSEException;
+import com.nimbusds.jose.jwk.JWK;
+import com.nimbusds.jose.jwk.OctetKeyPair;
+import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.ToString;
 
 import java.net.URI;
-import java.security.KeyPair;
 import java.security.PrivateKey;
-import java.security.interfaces.ECPublicKey;
 
 import static ch.admin.bj.swiyu.swiyu_test_wallet.identity.DidLogUtil.createDidLog;
 import static ch.admin.bj.swiyu.swiyu_test_wallet.identity.DidLogUtil.getDidFromDidLog;
@@ -22,21 +23,25 @@ public class MockAttestationAuthority {
     private final String didLog;
     private final String kid;
     private final String issuerClaim;
-    private final PrivateKey signingPrivateKey;
-    private final ECKey signingPublicJwk;
+    @Getter(AccessLevel.NONE)
+    private final JWK signingKey;
 
     public MockAttestationAuthority(final URI identifierRegistryUrl) {
-        final KeyPair assertKeys = generateEC256KeyPair();
-        final KeyPair authKeys = generateEC256KeyPair();
+        this(identifierRegistryUrl, createJWKFromKeyPair(generateEC256KeyPair()));
+    }
 
-        final ECKey assertJwk = createJWKFromKeyPair(assertKeys).toECKey();
+    public static MockAttestationAuthority withEd25519SigningKey(final URI identifierRegistryUrl,
+                                                                 final OctetKeyPair signingKey) {
+        return new MockAttestationAuthority(identifierRegistryUrl, signingKey);
+    }
 
-        this.didLog = createDidLog((ECPublicKey) authKeys.getPublic(), (ECPublicKey) assertKeys.getPublic(), identifierRegistryUrl);
+    private MockAttestationAuthority(final URI identifierRegistryUrl, final JWK signingKey) {
+        final JWK authenticationKey = createJWKFromKeyPair(generateEC256KeyPair());
+        this.didLog = createDidLog(authenticationKey, signingKey, identifierRegistryUrl);
         this.did = getDidFromDidLog(didLog);
         this.kid = did + "#assert-key-01";
         this.issuerClaim = did;
-        this.signingPrivateKey = assertKeys.getPrivate();
-        this.signingPublicJwk = assertJwk.toPublicJWK();
+        this.signingKey = signingKey;
     }
 
     private MockAttestationAuthority(
@@ -44,14 +49,25 @@ public class MockAttestationAuthority {
             final String didLog,
             final String kid,
             final String issuerClaim,
-            final PrivateKey signingPrivateKey,
-            final ECKey signingPublicJwk) {
+            final JWK signingKey) {
         this.did = did;
         this.didLog = didLog;
         this.kid = kid;
         this.issuerClaim = issuerClaim;
-        this.signingPrivateKey = signingPrivateKey;
-        this.signingPublicJwk = signingPublicJwk;
+        this.signingKey = signingKey;
+    }
+
+    public JWK getSigningPublicJwk() {
+        return signingKey.toPublicJWK();
+    }
+
+    /** Supplies the EC private key used by the wallet's default attestation fixture. */
+    public PrivateKey getSigningPrivateKey() {
+        try {
+            return signingKey.toECKey().toECPrivateKey();
+        } catch (JOSEException e) {
+            throw new IllegalStateException("Cannot read the EC attestation signing key", e);
+        }
     }
 
     public MockAttestationAuthority withIssuerClaim(final String issuerClaim) {
@@ -60,20 +76,17 @@ public class MockAttestationAuthority {
                 this.didLog,
                 this.kid,
                 issuerClaim,
-                this.signingPrivateKey,
-                this.signingPublicJwk
+                this.signingKey
         );
     }
 
     public MockAttestationAuthority withMismatchedSigningKey() {
-        final KeyPair unrelatedKeyPair = generateEC256KeyPair();
         return new MockAttestationAuthority(
                 this.did,
                 this.didLog,
                 this.kid,
                 this.issuerClaim,
-                unrelatedKeyPair.getPrivate(),
-                createJWKFromKeyPair(unrelatedKeyPair).toECKey().toPublicJWK()
+                createJWKFromKeyPair(generateEC256KeyPair())
         );
     }
 }
