@@ -75,7 +75,9 @@ class RefreshRotationInteroperabilityE2ETest extends BaseTest {
                 .as("Refresh-token retention matches the configured policy without logging token values")
                 .isEqualTo(!rotationEnabled);
         assertThat(originalAccessToken.equals(refreshed.getAccessToken())).isFalse();
-        final var renewal = initial.duplicate();
+        final var initiallyHeldCredential = initial.heldCredential(0);
+        final int initialCount = initial.getIssuedCredentials().size();
+        final var renewal = initial;
         renewal.setToken(refreshed);
         CredentialResponseAssert.assertThat(wallet.renewedCredentials(renewal)).hasCode(200).isResponseEncrypted();
 
@@ -84,12 +86,16 @@ class RefreshRotationInteroperabilityE2ETest extends BaseTest {
         assertThat(management.getStatus()).isEqualTo(CredentialStatusType.ISSUED);
         assertThat(management.getCredentialOffers()).hasSize(2);
         assertThat(management.getRenewalResponseCount()).isEqualTo(1);
-        assertThat(renewal.getIssuedCredentials()).hasSize(initial.getIssuerMetadata().getBatchCredentialIssuance().getBatchSize());
-        assertThat(renewal.getIssuedCredentials().contains(initial.getVerifiableCredential(0))).isFalse();
+        assertThat(renewal.getIssuedCredentials())
+                .hasSize(initialCount + initial.getIssuerMetadata().getBatchCredentialIssuance().getBatchSize());
+        assertThat(renewal.heldCredential(0))
+                .isEqualTo(initiallyHeldCredential);
+        assertThat(renewal.heldCredential(initialCount).holderPublicKey())
+                .isNotEqualTo(initiallyHeldCredential.holderPublicKey());
         final var verification = verifierManager.verificationRequest().acceptedIssuerDid(issuerConfig.getIssuerDid())
                 .withDCQL().jwtSecure().encrypted().createManagementResponse();
         final var request = wallet.getVerificationRequestObject(verification.getVerificationDeeplink());
-        wallet.respondToVerification(request, renewal.createSelectiveDisclosurePresentationForSdJwtIndex(0, request));
+        wallet.respondToVerification(request, renewal.createSelectiveDisclosurePresentationForSdJwtIndex(initialCount, request));
         final var result = verifierManager.verifyState(verification.getId(), VerificationStatus.SUCCESS);
         assertEvaluation(result, DEFAULT_CREDENTIAL_ID, true, VALID);
         assertThat(result.getWalletResponse().getDcqlResponse())

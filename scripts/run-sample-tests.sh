@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if [[ $# -ne 0 ]]; then
-    printf 'Usage: %s (uses the images declared in the Compose samples)\n' "$0" >&2
+    printf 'Usage: %s (tests stable Issuer and Verifier images with their Compose samples)\n' "$0" >&2
     exit 2
 fi
 

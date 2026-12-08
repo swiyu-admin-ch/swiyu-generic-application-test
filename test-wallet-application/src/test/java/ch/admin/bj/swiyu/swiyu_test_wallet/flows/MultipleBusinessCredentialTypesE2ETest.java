@@ -15,9 +15,13 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.util.JwtSupport;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.UseWallet;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.Wallet;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.WalletBatchEntry;
+import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.credential.HeldCredential;
+import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.TrustedWalletSigner;
+import com.nimbusds.jose.jwk.JWK;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
+import java.security.interfaces.ECPublicKey;
 import java.util.List;
 import java.util.Map;
 
@@ -48,7 +52,7 @@ class MultipleBusinessCredentialTypesE2ETest extends BaseTest {
     @Tag(ReportingTags.HAPPY_PATH)
     @Tag(ReportingTags.UCI_I1A_CREATE_VERIFIABLE_CREDENTIALS)
     @Tag(ReportingTags.UCV_O2_SUBMIT_VERIFICATION_PRESENTATION)
-    void businessCredentialTypes_whenHoldersCollectIndependentOffers_thenEachMatchingQueryReturnsCorrectData() {
+    void businessCredentialTypes_whenHoldersCollectIndependentOffers_thenEachMatchingQueryReturnsCorrectData() throws Exception {
         // Given
         final var employeeA = CredentialSubjectFixtures.completeEmployeeProfile();
         employeeA.put("name", "Synthetic Holder A");
@@ -64,6 +68,12 @@ class MultipleBusinessCredentialTypesE2ETest extends BaseTest {
         final var offerAIdentity = issuerManager.createCredentialOffer(CredentialConfigurationFixtures.BOUND_IDENTITY_PROFILE_SD_JWT, identityA);
         final var offerBEmployee = issuerManager.createCredentialOffer(CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT, employeeB);
         final var otherWallet = newWallet();
+        final var issuerTrust = new TrustedWalletSigner(issuerConfig.getIssuerAssertKeyId(),
+                (ECPublicKey) issuerConfig.getKeyPair().getPublic());
+        wallet.setTrustedIssuerMetadataSigner(issuerTrust);
+        wallet.setTrustedCredentialSigner(issuerTrust);
+        otherWallet.setTrustedIssuerMetadataSigner(issuerTrust);
+        otherWallet.setTrustedCredentialSigner(issuerTrust);
         final var aEmployee = wallet.collectOffer(toUri(offerAEmployee.getOfferDeeplink()), 1);
         final var aIdentity = wallet.collectOffer(toUri(offerAIdentity.getOfferDeeplink()), 1);
         final var bEmployee = otherWallet.collectOffer(toUri(offerBEmployee.getOfferDeeplink()), 1);
@@ -84,10 +94,14 @@ class MultipleBusinessCredentialTypesE2ETest extends BaseTest {
                 .isEqualTo(employeeVct);
 
         // When and then: decision table for three independent, conformant single-credential requests.
+        final List<HeldCredential> holderAInventory = List.of(aEmployee.heldCredential(0), aIdentity.heldCredential(0));
+        final List<HeldCredential> holderBInventory = bEmployee.heldCredentials();
+        final var verifierTrust = new TrustedWalletSigner(verifierConfig.getVerifierAuthKeyId(),
+                JWK.parseFromPEMEncodedObjects(verifierConfig.getVerifierAuthKeyPemString()).toECKey().toECPublicKey());
         final List<BusinessPresentation> presentations = List.of(
-                new BusinessPresentation(wallet, aEmployee, employeeVct, "job_title", employeeA),
-                new BusinessPresentation(wallet, aIdentity, identityVct, "additional_info", identityA),
-                new BusinessPresentation(otherWallet, bEmployee, employeeVct, "job_title", employeeB));
+                new BusinessPresentation(wallet, aEmployee, holderAInventory, employeeVct, "job_title", employeeA),
+                new BusinessPresentation(wallet, aIdentity, holderAInventory, identityVct, "additional_info", identityA),
+                new BusinessPresentation(otherWallet, bEmployee, holderBInventory, employeeVct, "job_title", employeeB));
         for (final var row : presentations) {
             final var credentialPayload = JwtSupport.decodePayloadToJsonNode(row.entry().getVerifiableCredential(0).split("~", 2)[0]);
             assertThat(credentialPayload.path("vct").asString())
@@ -99,12 +113,13 @@ class MultipleBusinessCredentialTypesE2ETest extends BaseTest {
                     .dcqlQuery(query)
                     .jwtSecure().encrypted()
                     .createManagementResponse();
-            final var request = row.wallet().getVerificationRequestObject(verification.getVerificationDeeplink());
-            final var selected = row.entry().createSelectiveDisclosurePresentationForSdJwtIndex(0, request);
+            final var request = row.wallet().getVerifiedVerificationRequest(verification.getVerificationDeeplink(), verifierTrust);
+            final var selected = row.wallet().createMatchingPresentation(request, row.inventory());
             SdJwtAssert.assertThat(selected)
                     .hasExactlyInAnyOrderDisclosures(Map.of("name", row.claims().get("name"),
                             row.attribute(), row.claims().get(row.attribute())));
-            row.wallet().respondToVerification(request, selected);
+            assertThat(row.wallet().respondToVerifiedRequest(request, selected).getStatusCode().is2xxSuccessful())
+                    .isTrue();
             final var result = verifierManager.verifyState(verification.getId(), VerificationStatus.SUCCESS);
             assertEvaluation(result, DEFAULT_CREDENTIAL_ID, true, VALID);
             assertThat(result.getWalletResponse().getDcqlResponse())
@@ -114,6 +129,6 @@ class MultipleBusinessCredentialTypesE2ETest extends BaseTest {
         }
     }
 
-    private record BusinessPresentation(Wallet wallet, WalletBatchEntry entry, String vct,
+    private record BusinessPresentation(Wallet wallet, WalletBatchEntry entry, List<HeldCredential> inventory, String vct,
                                         String attribute, Map<String, Object> claims) { }
 }

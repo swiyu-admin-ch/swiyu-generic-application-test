@@ -133,13 +133,11 @@ services:
   $database:
     ports: !reset []
   $service:
+    image: ghcr.io/swiyu-admin-ch/swiyu-$sample_component:stable
     platform: linux/amd64
     ports: !override
       - "127.0.0.1::8080"
 EOF
-    if [[ $component == pair ]]; then
-        printf '    image: ghcr.io/swiyu-admin-ch/swiyu-%s:stable\n' "$sample_component" >> "$override"
-    fi
     if [[ $component == pair && $sample_component == verifier ]]; then
         cat >> "$override" <<'EOF'
     environment:
