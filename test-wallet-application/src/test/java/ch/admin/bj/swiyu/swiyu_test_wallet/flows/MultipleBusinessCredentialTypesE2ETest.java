@@ -38,7 +38,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class MultipleBusinessCredentialTypesE2ETest extends BaseTest {
 
     @Test
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1693",
             summary = "Two holders complete separate business verifications for genuinely distinct credential types",
             description = """
                     Given Holder A receives both an employee and an identity credential with distinct VCTs,

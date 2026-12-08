@@ -34,7 +34,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class WalletDeeplinkInteroperabilityE2ETest extends BaseTest {
 
     @Test
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1701",
             summary = "Wallet collects through the alternate offer scheme and presents using reordered request parameters",
             description = """
                     Given a genuine Credential Offer and a signed Authorization Request by reference.

@@ -45,7 +45,7 @@ import static org.mockserver.model.JsonBody.json;
 class CallbackDeliveryRecoveryE2ETest extends BaseTest {
 
     @Test
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1687",
             summary = "Credential Issuer redelivers an issued notification after a temporary business callback outage",
             description = """
                     Given a Business Issuer with a callback sink that returns HTTP 503 once for one management event.
@@ -86,7 +86,7 @@ class CallbackDeliveryRecoveryE2ETest extends BaseTest {
     }
 
     @Test
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1688",
             summary = "Verifier redelivers a verification notification after a temporary business callback outage",
             description = """
                     Given a legitimate issued Credential and a Business Verifier callback sink that returns HTTP 503 once.

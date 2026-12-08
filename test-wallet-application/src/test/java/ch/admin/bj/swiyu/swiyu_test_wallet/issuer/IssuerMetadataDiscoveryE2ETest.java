@@ -29,7 +29,7 @@ class IssuerMetadataDiscoveryE2ETest extends BaseTest {
     private static final String WELL_KNOWN = "/.well-known/openid-credential-issuer";
 
     @Test
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1703",
             summary = "Both supported discovery paths identify the same tenant in signed issuer metadata",
             description = """
                     Given a genuine tenant-specific credential offer.

@@ -31,7 +31,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ProtectedRedirectBusinessFlowE2ETest extends BaseTest {
 
     @Test
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1696",
             summary = "Protected issuance and verification return the matching browser business result",
             description = """
                     Given a Business Issuer creating a credential and a Business Verifier creating a signed,

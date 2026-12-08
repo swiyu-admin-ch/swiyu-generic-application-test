@@ -39,7 +39,7 @@ class VerifierSignedRequestJourneyE2ETest extends BaseTest {
     private static final MediaType REQUEST_JWT = MediaType.parseMediaType("application/oauth-authz-req+jwt");
 
     @Test
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1715",
             summary = "Swiss signed authorization request by reference is usable for encrypted selective presentation",
             description = """
                     Given a valid issued credential and a Business Verifier requesting an encrypted DCQL presentation.

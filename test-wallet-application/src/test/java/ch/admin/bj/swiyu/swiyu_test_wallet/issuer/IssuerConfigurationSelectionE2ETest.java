@@ -53,7 +53,7 @@ class IssuerConfigurationSelectionE2ETest extends BaseTest {
 
     @ParameterizedTest(name = "Protected issuance for configuration {0}")
     @MethodSource("supportedConfigurations")
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1702",
             summary = "Advertised credential configuration preserves its own supplied and omitted attributes",
             description = """
                     Given a Business Issuer offer for one of two configured SD-JWT VC credential configurations,

@@ -33,7 +33,7 @@ class VerifierVctAlternativesE2ETest extends BaseTest {
 
     @ParameterizedTest(name = "Matching VCT comes first: {0}")
     @ValueSource(booleans = {false, true})
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1717",
             summary = "Single matching SD-JWT VC satisfies a query with alternative allowed VCTs",
             description = """
                     Given the Wallet holds a valid SD-JWT VC and the Verifier requests one credential of either of

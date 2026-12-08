@@ -36,7 +36,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class BusinessReissueAfterRevocationE2ETest extends BaseTest {
 
     @Test
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1686",
             summary = "Independent business reissue after revocation preserves historical result and new validity",
             description = """
                     Given an independently issued and successfully verified employee credential.
