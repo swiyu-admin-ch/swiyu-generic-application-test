@@ -121,7 +121,7 @@ class JwtProofTest {
                 .isEqualTo("key-attestation+jwt");
         assertThat(attestation.getHeader().getKeyID())
                 .isEqualTo(authority.getKid());
-        assertThat(attestation.verify(new ECDSAVerifier(authority.getSigningPublicJwk())))
+        assertThat(attestation.verify(new ECDSAVerifier(authority.getSigningPublicJwk().toECKey())))
                 .as("signed by the attestation authority, not by the holder key")
                 .isTrue();
         assertThat(attestation.getJWTClaimsSet().getExpirationTime())

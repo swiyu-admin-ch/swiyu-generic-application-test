@@ -16,7 +16,9 @@ import com.nimbusds.jwt.SignedJWT;
 
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -27,19 +29,67 @@ import org.springframework.web.util.UriComponentsBuilder;
 import java.net.URI;
 import java.security.interfaces.ECPublicKey;
 import java.time.Instant;
+import java.util.List;
 import java.util.stream.Stream;
 
 import static ch.admin.bj.swiyu.swiyu_test_wallet.util.PathSupport.toUri;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertAll;
 
-/** Covers the tenant metadata retirement policy introduced by EIDOMNI-1323. */
+/** Covers the tenant metadata retirement policy introduced by EIDOMNI-1323 and extended by EIDOMNI-1651. */
 @SpringBootTest
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @Import(CompleteEnvironmentTestConfiguration.class)
 @UseIssuers(IssuerVariant.COMPLETE)
 @UseWallet(dpop = true, encryption = true, signedMetadata = true)
 class TenantMetadataLifecycleTest extends BaseTest {
+
+    @Test
+    @XrayTest(
+            key = "EIDOMNI-1666",
+            summary = "Credential Issuer retires both tenant metadata documents after credential revocation",
+            description = """
+                    Given an issued credential and a tenant serving signed Credential Issuer and Authorization Server metadata.
+                    When the Business Issuer revokes the credential family and the Wallet requests both metadata documents.
+                    Then both endpoints return HTTP 410 with either JWT-only or JWT and JSON content negotiation.
+                    The credential family remains revoked.
+                    Spec: EIDOMNI-1651 product policy; OID4VCI 1.0 sections 12.2.3 and 12.3; RFC 9110 section 15.5.11.
+                    """)
+    @Tag(ReportingTags.EDGE_CASE)
+    @Tag(ReportingTags.UCI_M1_PROVIDE_METADATA_RELATED_TO_VCS)
+    @Tag(ReportingTags.UCI_W1_EXPOSE_OPENID_WELL_KNOWN_ENDPOINTS)
+    @EnabledIfSystemProperty(named = "tenantMetadataRetirement", matches = "true",
+            disabledReason = "EIDOMNI-1651 requires an issuer image that retires revoked tenants")
+    void signedMetadata_whenIssuedCredentialIsRevoked_thenBothTenantDocumentsReturnGone() {
+        // Given
+        final var offer = issuerManager.createCredentialOffer(CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT);
+        final var credentials = wallet.collectOffer(toUri(offer.getOfferDeeplink()));
+        assertThat(credentials.getIssuedCredentials())
+                .isNotEmpty();
+        final List<URI> metadataUris = tenantMetadataUris(new SwiyuDeeplink(offer.getOfferDeeplink()).getCredentialIssuer());
+        for (final URI metadataUri : metadataUris) {
+            assertThat(restClient.get().uri(metadataUri).header(HttpHeaders.ACCEPT, "application/jwt")
+                    .retrieve().toBodilessEntity().getStatusCode().value())
+                    .as("Active tenant metadata at %s", metadataUri.getPath())
+                    .isEqualTo(200);
+        }
+
+        // When
+        issuerManager.updateState(offer.getManagementId(), UpdateCredentialStatusRequestType.REVOKED);
+
+        // Then
+        issuerManager.verifyStatus(offer.getManagementId(), CredentialStatusType.REVOKED);
+        assertAll("Revoked tenant metadata", metadataUris.stream().map(metadataUri -> () -> assertAll(
+                metadataUri.getPath(),
+                Stream.of("application/jwt", "application/jwt, application/json").map(accept -> () -> {
+                    final int status = restClient.get().uri(metadataUri).header(HttpHeaders.ACCEPT, accept)
+                            .exchange((request, response) -> response.getStatusCode().value());
+                    assertThat(status)
+                            .as("HTTP status with Accept %s", accept)
+                            .isEqualTo(410);
+                }))));
+        issuerManager.verifyStatus(offer.getManagementId(), CredentialStatusType.REVOKED);
+    }
 
     @ParameterizedTest(name = "transition={0}, offer={1}")
     @CsvSource(textBlock = """
@@ -60,18 +110,13 @@ class TenantMetadataLifecycleTest extends BaseTest {
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCI_M1_PROVIDE_METADATA_RELATED_TO_VCS)
     @Tag(ReportingTags.UCI_W1_EXPOSE_OPENID_WELL_KNOWN_ENDPOINTS)
-    @Disabled ("Disable until EIDOMNI-1323 is fixed.")
+    @Disabled("Historical EIDOMNI-1323 policy. EIDOMNI-1651 now retires revoked tenants.")
     void signedMetadata_whenOfferBecomesTerminal_thenRetirementPolicyPreservesTheFamily(
             final String lifecycle, final String expectedOfferStatus, final boolean retired) throws Exception {
         // Given: the same tenant and signing key work before the terminal transition.
         final var offer = issuerManager.createCredentialOffer(CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT);
         final String issuer = new SwiyuDeeplink(offer.getOfferDeeplink()).getCredentialIssuer();
-        final URI tenantUri = wallet.getIssuerContext().getContextualizedUri(URI.create(issuer));
-        final var metadataUris = Stream.of("openid-credential-issuer", "openid-configuration")
-                .map(document -> UriComponentsBuilder.fromUri(tenantUri)
-                        .pathSegment(".well-known", document)
-                        .build().toUri())
-                .toList();
+        final List<URI> metadataUris = tenantMetadataUris(issuer);
         final var signatureVerifier = new ECDSAVerifier((ECPublicKey) issuerConfig.getKeyPair().getPublic());
         for (final URI metadataUri : metadataUris) {
             final var activeResponse = restClient.get().uri(metadataUri)
@@ -160,5 +205,14 @@ class TenantMetadataLifecycleTest extends BaseTest {
         assertThat(issuerManager.getCredentialById(offer.getManagementId()))
                 .usingRecursiveComparison()
                 .isEqualTo(beforeLookup);
+    }
+
+    private List<URI> tenantMetadataUris(final String issuer) {
+        final URI tenantUri = wallet.getIssuerContext().getContextualizedUri(URI.create(issuer));
+        return Stream.of("openid-credential-issuer", "openid-configuration")
+                .map(document -> UriComponentsBuilder.fromUri(tenantUri)
+                        .pathSegment(".well-known", document)
+                        .build().toUri())
+                .toList();
     }
 }

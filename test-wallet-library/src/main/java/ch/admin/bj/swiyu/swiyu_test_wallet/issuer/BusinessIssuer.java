@@ -7,6 +7,7 @@ import ch.admin.bj.swiyu.gen.issuer.api.StatusListApiApi;
 import ch.admin.bj.swiyu.gen.issuer.invoker.ApiClient;
 import ch.admin.bj.swiyu.gen.issuer.model.*;
 import ch.admin.bj.swiyu.swiyu_test_wallet.util.HttpTraceInterceptor;
+import ch.admin.bj.swiyu.swiyu_test_wallet.util.ManagementJsonAcceptInterceptor;
 import ch.admin.bj.swiyu.swiyu_test_wallet.util.JsonConverter;
 import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JWSAlgorithm;
@@ -350,7 +351,7 @@ public class BusinessIssuer {
     }
 
     private void configureApis() {
-        var builder = RestClient.builder();
+        var builder = RestClient.builder().requestInterceptor(new ManagementJsonAcceptInterceptor());
         if (traceInterceptor != null) {
             builder = builder.requestInterceptor(traceInterceptor);
         }

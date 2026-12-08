@@ -1,6 +1,7 @@
 package ch.admin.bj.swiyu.swiyu_test_wallet.flows;
 
 import app.getxray.xray.junit.customjunitxml.annotations.XrayTest;
+import ch.admin.bj.swiyu.gen.issuer.model.CredentialStatusType;
 import ch.admin.bj.swiyu.gen.issuer.model.CredentialWithDeeplinkResponse;
 import ch.admin.bj.swiyu.gen.verifier.model.ManagementResponse;
 import ch.admin.bj.swiyu.gen.verifier.model.RequestObject;
@@ -18,19 +19,29 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialSubjectFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.issuer.IssuerConfig;
 import ch.admin.bj.swiyu.swiyu_test_wallet.junit.DisableIfImageTag;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.api_error.ApiErrorAssert;
+import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.credential_response.CredentialResponseAssert;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.sdjwt.SdJwtBatchAssert;
+import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.JwtProof;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.WalletBatchEntry;
+import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.WalletProfile;
+import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.artefact.DpopProof;
+import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.artefact.KeyAttestation;
+import com.nimbusds.jose.JOSEException;
+import com.nimbusds.jose.jwk.Curve;
+import com.nimbusds.jose.jwk.gen.OctetKeyPairGenerator;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.client.HttpClientErrorException;
 
 import java.net.URI;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -98,6 +109,80 @@ class IssuanceKeyAttestationTest extends BaseTest {
             wallet.respondToVerification(verificationDetails, presentation);
             // Then
             verifierManager.verifyState(verification.getId(), VerificationStatus.SUCCESS);
+        }
+    }
+
+    @Test
+    @XrayTest(
+            key = "EIDOMNI-1667",
+            summary = "Credential Issuer accepts an Ed25519-signed key attestation from a trusted authority",
+            description = """
+                    Given a trusted attestation authority whose DID document publishes an Ed25519 assertion key.
+                    When the Wallet sends ES256 DPoP and holder proofs with their respective Ed25519 key attestations.
+                    Then the Credential Issuer resolves the authority and issues the requested credential.
+                    Spec: OID4VCI 1.0 Appendices D.1 and F.1 and Swiss DPoP profile Appendix "Key Attestation".
+                    EIDOMNI-1655 extends the ES256 algorithm in Swiss issuance profile D.1.
+                    """)
+    @Tag(ReportingTags.HAPPY_PATH)
+    @Tag(ReportingTags.UCI_I1_ISSUING_VERIFIABLE_CREDENTIALS)
+    @Tag(ReportingTags.UCI_I1A_CREATE_VERIFIABLE_CREDENTIALS)
+    @EnabledIfSystemProperty(named = "ed25519KeyAttestation", matches = "true",
+            disabledReason = "EIDOMNI-1655 requires an issuer image with Ed25519 attestation support")
+    void boundCredential_whenTrustedAuthoritySignsAttestationWithEd25519_thenIssued() throws JOSEException {
+        // Given
+        final var signingKey = new OctetKeyPairGenerator(Curve.Ed25519).generate();
+        final URI registryEntry = URI.create("https://%s/api/v1/did/%s".formatted(MOCKSERVER_HOST, UUID.randomUUID()));
+        final var authority = MockAttestationAuthority.withEd25519SigningKey(registryEntry, signingKey);
+        mockServices.registerAttestationAuthority(authority);
+        final IssuerHandle defaultIssuer = currentIssuer;
+        final IssuerHandle issuerWithEd25519Authority = startIssuerTrusting(authority);
+        final var isolatedContainer = issuerWithEd25519Authority.container();
+        try (isolatedContainer) {
+            useIssuer(issuerWithEd25519Authority);
+            wallet.setProfile(WalletProfile.swiss());
+            final var subjectClaims = CredentialSubjectFixtures.completeEmployeeProfile();
+            final var offer = issuerManager.createCredentialOffer(
+                    CredentialConfigurationFixtures.UNIVERSITY_EXAMPLE_HIGH_KEY_ATTESTATION_REQUIRED_SD_JWT,
+                    subjectClaims);
+            final var entry = new WalletBatchEntry(wallet);
+            entry.receiveDeepLinkAndValidateIt(toUri(offer.getOfferDeeplink()));
+            entry.setIssuerWellKnownConfiguration(wallet.getIssuerWellKnownConfiguration(entry));
+            entry.setIssuerMetadata(wallet.getIssuerWellKnownMetadata(entry));
+            entry.setCredentialConfigurationSupported();
+            final String dpopNonce = wallet.collectDPoPNonce(entry);
+            final String dpopKeyAttestation = KeyAttestation.forKey(wallet.getDpopPublicKey(), dpopNonce)
+                    .signedByEd25519(signingKey, authority.getKid(), authority.getIssuerClaim())
+                    .build();
+            final String dpop = DpopProof.forRequest("POST", entry.getIssuerTokenUri().toString())
+                    .nonce(dpopNonce)
+                    .signedWith(wallet.getDpopKeyPair(), wallet.getDpopPublicKey())
+                    .keyAttestation(dpopKeyAttestation)
+                    .build();
+            entry.setToken(wallet.collectTokenWithDPoP(entry, dpop));
+            entry.generateHolderKeys(1);
+            final String nonce = wallet.collectCNonce(entry);
+            entry.setCNonce(nonce);
+            final var holderKey = entry.getHolderPublicKeys().getFirst();
+            final String attestation = KeyAttestation.forKey(holderKey, nonce)
+                    .signedByEd25519(signingKey, authority.getKid(), authority.getIssuerClaim())
+                    .build();
+            entry.setProofsFromJwt(List.of(JwtProof.builder()
+                    .credentialIssuerURI(entry.getIssuerMetadata().getCredentialIssuer())
+                    .cNonce(nonce)
+                    .keyPair(entry.getHolderKeyPairs().getFirst())
+                    .publicJwk(holderKey)
+                    .keyAttestation(attestation)
+                    .build()));
+
+            // When and Then
+            CredentialResponseAssert.assertThat(wallet.postCredentialRequest(entry))
+                    .hasCode(200);
+            SdJwtBatchAssert.assertThat(entry.getIssuedCredentials())
+                    .hasBatchSize(1)
+                    .allHaveExactlyInAnyOrderDisclosures(subjectClaims);
+            issuerManager.verifyStatus(offer.getManagementId(), CredentialStatusType.ISSUED);
+        } finally {
+            useIssuer(defaultIssuer);
         }
     }
 
@@ -250,7 +335,7 @@ class IssuanceKeyAttestationTest extends BaseTest {
     private IssuerHandle startIssuerTrusting(final MockAttestationAuthority attestationAuthority) {
         final IssuerImageConfig isolatedImageConfig = IssuerVariant.DEFAULT.imageConfig(issuerImageConfig);
         isolatedImageConfig.setSurname(
-                "external_attestation_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16)
+                "attestation_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16)
         );
 
         final IssuerConfig isolatedIssuerConfig = EnvironmentConfig.createIssuerConfig(
