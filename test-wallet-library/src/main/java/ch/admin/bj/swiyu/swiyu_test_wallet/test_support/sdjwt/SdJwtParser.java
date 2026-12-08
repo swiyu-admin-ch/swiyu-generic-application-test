@@ -34,9 +34,13 @@ public class SdJwtParser {
     }
 
     public static Optional<String> keyBindingJwt(final String sdJwt) {
-        return Arrays.stream(sdJwt.split("~"))
-                .filter(p -> p.contains("."))
-                .findFirst();
+        final String[] segments = sdJwt.split("~", -1);
+        // RFC 9901 §4.3: the issuer JWT is first; the optional KB-JWT is the final
+        // segment after a tilde. An issued SD-JWT ends in a tilde without a KB-JWT.
+        if (segments.length < 2 || !segments[segments.length - 1].contains(".")) {
+            return Optional.empty();
+        }
+        return Optional.of(segments[segments.length - 1]);
     }
 
     private static String decodeBase64Url(final String value) {

@@ -7,6 +7,7 @@ import java.net.URI;
 public record ServiceLocationContext(String issuerHost, String issuerPort) {
 
     public URI getContextualizedUri(URI initialUri) {
-        return UriComponentsBuilder.fromUri(initialUri).port(issuerPort).host(issuerHost).build().toUri();
+        // The source URI already contains encoded path/query components. Only the test routing changes.
+        return UriComponentsBuilder.fromUri(initialUri).port(issuerPort).host(issuerHost).build(true).toUri();
     }
 }

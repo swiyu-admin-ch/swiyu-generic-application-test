@@ -276,6 +276,16 @@ class Tp2TrustRegistryMockSupportTest {
     }
 
     @Test
+    void vqpsPublication_whenSuccessful_thenReturnsCreatedWithPublishedJwt() {
+        final String jwt = statementFactory.buildVerificationQueryPublicStatementFromRegistration(tmsRegistrationRequest());
+        final var response = responseFactory.vqpsSubmissionSuccessResponse(jwt);
+        assertThat(response.getStatusCode()).isEqualTo(201);
+        final var body = JsonParser.parseString(response.getBodyAsString()).getAsJsonObject();
+        assertThat(body.get("status").getAsString()).isEqualTo("PUBLICATION_SUCCEEDED");
+        assertThat(body.getAsJsonObject("publicationResult").get("jwt").getAsString()).isEqualTo(jwt);
+    }
+
+    @Test
     void verificationQueryPublicStatementRegistration_whenDcqlHasNoVctValues_thenRejectsPayload() {
         Map<String, Object> request = tmsRegistrationRequest();
         @SuppressWarnings("unchecked")

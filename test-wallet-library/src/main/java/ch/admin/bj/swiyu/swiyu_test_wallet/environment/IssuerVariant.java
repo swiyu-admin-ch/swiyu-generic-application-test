@@ -20,7 +20,8 @@ public enum IssuerVariant {
     MANAGEMENT_KEYCLOAK("management_keycloak", false, null, false, false, null),
     MULTI_SIGNING_KEYS("multi_signing_keys", false, null, null, null, null),
     RENEWAL_SIGNING_KEYS("renewal_signing_keys", false, true, true, false, true),
-    CRYPTO_AGILITY("crypto_agility", false, null, null, null, null);
+    CRYPTO_AGILITY("crypto_agility", false, null, null, null, null),
+    BUSINESS_MULTIPLE_TYPES("business_multiple_types", false, true, true, false, true);
 
     private static final long CACHED_TRUST_REGISTRY_MAX_CACHE_SIZE = 1_000;
     private static final long CACHED_TRUST_REGISTRY_MAX_CACHE_TTL_SECONDS = 3;

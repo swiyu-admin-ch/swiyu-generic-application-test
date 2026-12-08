@@ -21,12 +21,12 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.net.URI;
-import java.net.URLDecoder;
 import java.security.KeyPair;
 import java.util.Map;
 import java.util.UUID;
 
 import static ch.admin.bj.swiyu.swiyu_test_wallet.util.PathSupport.toUri;
+import static ch.admin.bj.swiyu.swiyu_test_wallet.util.PathSupport.splitQuery;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
 
 @Getter
@@ -34,7 +34,6 @@ import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
 @Slf4j
 // One issuance context retains the protocol artifacts needed across its successive requests.
 public class WalletEntry {
-    public static final String CREDENTIAL_OFFER_KEY_AND_EQUAL = "credential_offer=";
     public static final String ISSUER_METADATA_NOT_SET = "issuer metadata is not set.";
     public static final String CREDENTIAL_OFFER_NOT_SET = "credential offer not set.";
     protected final Wallet wallet;
@@ -67,11 +66,7 @@ public class WalletEntry {
     }
 
     public void setCredentialConfigurationSupported() {
-        if (issuerMetadata == null) {
-            throw new IllegalStateException(ISSUER_METADATA_NOT_SET);
-        }
-        var config = issuerMetadata.getCredentialConfigurationsSupported()
-                .get(credentialOffer.getCredentialConfiguraionId());
+        final Object config = offeredConfiguration();
 
         try {
             ObjectMapper mapper = new ObjectMapper();
@@ -82,20 +77,36 @@ public class WalletEntry {
         }
     }
 
+    private Object offeredConfiguration() {
+        if (issuerMetadata == null) {
+            throw new IllegalStateException(ISSUER_METADATA_NOT_SET);
+        }
+        if (credentialOffer == null) {
+            throw new IllegalStateException(CREDENTIAL_OFFER_NOT_SET);
+        }
+        final String configurationId = credentialOffer.getCredentialConfiguraionId();
+        final var configurations = issuerMetadata.getCredentialConfigurationsSupported();
+        final var config = configurations == null ? null : configurations.get(configurationId);
+        if (config == null) {
+            throw new IllegalStateException("Offered credential configuration is not advertised: " + configurationId);
+        }
+        return config;
+    }
+
     public void receiveDeepLinkAndValidateIt(URI deepLink) {
         if (this.issuerVCDeepLink != null)
             throw new IllegalStateException("wallet entry already used.");
 
-        this.issuerVCDeepLink = deepLink;
-
-        var decoded = URLDecoder.decode(issuerVCDeepLink.getQuery(), java.nio.charset.StandardCharsets.UTF_8);
-        assertThat(decoded).startsWith(CREDENTIAL_OFFER_KEY_AND_EQUAL);
-
-        String credentialOfferContent = decoded.substring(CREDENTIAL_OFFER_KEY_AND_EQUAL.length());
-
-        credentialOffer = new CredentialOffer(credentialOfferContent);
-        assertThat(credentialOffer.getCredentialIssuerUriAsString()).isNotNull();
-        assertThat(credentialOffer.getPreAuthorizedCode()).isNotNull();
+        final var parameters = splitQuery(deepLink);
+        final String credentialOfferContent = parameters.get("credential_offer");
+        if (credentialOfferContent == null || credentialOfferContent.isBlank()) {
+            throw new IllegalArgumentException("A by-value credential_offer is required by the Swiss issuance profile");
+        }
+        final var offer = new CredentialOffer(credentialOfferContent);
+        assertThat(offer.getCredentialIssuerUriAsString()).isNotNull();
+        assertThat(offer.getPreAuthorizedCode()).isNotNull();
+        credentialOffer = offer;
+        issuerVCDeepLink = deepLink;
     }
     public URI getIssuerTokenUri() {
         if (issuerWellKnownConfiguration == null) {

@@ -47,9 +47,10 @@ final class TestSdJwtVc {
     private final String encodedFrDisclosure;
     private final String encodedNationalitiesDisclosure;
 
-    private TestSdJwtVc(final ECKey holderKey) {
+    private TestSdJwtVc(final ECKey holderKey, String issuerDid, String vct, Instant issuedAt, Instant expiresAt) {
         try {
-            issuerKey = new ECKeyGenerator(com.nimbusds.jose.jwk.Curve.P_256).keyID(ISSUER_KID).generate();
+            final String issuerKid = issuerDid + "#assert-key-01";
+            issuerKey = new ECKeyGenerator(com.nimbusds.jose.jwk.Curve.P_256).keyID(issuerKid).generate();
 
             encodedNameDisclosure = disclosure("name", "John Doe");
             salaryDisclosure = disclosure("annual_salary", 120000);
@@ -62,13 +63,12 @@ final class TestSdJwtVc {
                     Map.of("...", digest(encodedChDisclosure)),
                     Map.of("...", digest(encodedFrDisclosure))));
 
-            final Instant now = Instant.now();
             final JWTClaimsSet claims = new JWTClaimsSet.Builder()
-                    .issuer(ISSUER_DID)
-                    .issueTime(Date.from(now))
-                    .notBeforeTime(Date.from(now.minusSeconds(60)))
-                    .expirationTime(Date.from(now.plusSeconds(3600)))
-                    .claim("vct", VCT)
+                    .issuer(issuerDid)
+                    .issueTime(Date.from(issuedAt))
+                    .notBeforeTime(Date.from(issuedAt.minusSeconds(60)))
+                    .expirationTime(Date.from(expiresAt))
+                    .claim("vct", vct)
                     .claim("cnf", Map.of("jwk", holderKey.toPublicJWK().toJSONObject()))
                     .claim("_sd_alg", "sha-256")
                     .claim("_sd", List.of(
@@ -79,7 +79,7 @@ final class TestSdJwtVc {
                     .build();
             final JWSHeader header = new JWSHeader.Builder(JWSAlgorithm.ES256)
                     .type(new JOSEObjectType("dc+sd-jwt"))
-                    .keyID(ISSUER_KID)
+                    .keyID(issuerKid)
                     .customParam("profile_version", "swiss-profile-vc:1.0.0")
                     .build();
             final SignedJWT jwt = new SignedJWT(header, claims);
@@ -92,7 +92,16 @@ final class TestSdJwtVc {
 
     /** Issues the credential bound to {@code holderKey} through {@code cnf.jwk} (RFC 9901 §4.1.2). */
     static TestSdJwtVc issueFor(final ECKey holderKey) {
-        return new TestSdJwtVc(holderKey);
+        return issueFor(holderKey, ISSUER_DID, VCT);
+    }
+
+    static TestSdJwtVc issueFor(final ECKey holderKey, String issuerDid, String vct) {
+        final var now = Instant.now();
+        return issueFor(holderKey, issuerDid, vct, now, now.plusSeconds(3600));
+    }
+
+    static TestSdJwtVc issueFor(ECKey holderKey, String issuerDid, String vct, Instant issuedAt, Instant expiresAt) {
+        return new TestSdJwtVc(holderKey, issuerDid, vct, issuedAt, expiresAt);
     }
 
     ECKey issuerPublicKey() {
