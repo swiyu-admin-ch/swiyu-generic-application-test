@@ -8,6 +8,7 @@ import org.mockserver.client.MockServerClient;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.MockServerContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.utility.MountableFile;
 
 import java.util.*;
 
@@ -192,14 +193,20 @@ public class SwiyuEnvironmentRegistry {
                     null
             )));
         }
+        final MountableFile metadata;
+        if (variant.requiresCryptoAgilityMetadata()) {
+            metadata = IssuerMetadataFixtures.cryptoAgilityMetadata();
+        } else if (variant == IssuerVariant.BUSINESS_MULTIPLE_TYPES) {
+            metadata = IssuerMetadataFixtures.businessTypesMetadata();
+        } else {
+            metadata = null;
+        }
         return issuerRuntimeFactory.start(new IssuerRuntimeFactory.StartRequest(
                 variant,
                 config,
                 imageConfig,
                 imageName,
-                variant.requiresCryptoAgilityMetadata()
-                        ? IssuerMetadataFixtures.cryptoAgilityMetadata()
-                        : null,
+                metadata,
                 null
         ));
     }

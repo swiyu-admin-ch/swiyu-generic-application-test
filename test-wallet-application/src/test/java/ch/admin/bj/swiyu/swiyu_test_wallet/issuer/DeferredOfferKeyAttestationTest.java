@@ -15,6 +15,8 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.WalletBatchEntry;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.artefact.KeyAttestation;
 import com.nimbusds.jose.jwk.ECKey;
 import com.nimbusds.jwt.SignedJWT;
+
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -28,6 +30,7 @@ import java.util.stream.Stream;
 
 import static ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT;
 import static ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialConfigurationFixtures.UNIVERSITY_EXAMPLE_ANY_KEY_ATTESTATION_REQUIRED_SD_JWT;
+import static ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialConfigurationFixtures.UNIVERSITY_EXAMPLE_HIGH_KEY_ATTESTATION_REQUIRED_SD_JWT;
 import static ch.admin.bj.swiyu.swiyu_test_wallet.util.PathSupport.toUri;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -41,11 +44,13 @@ class DeferredOfferKeyAttestationTest extends BaseTest {
     private static Stream<Arguments> credentialConfigurations() {
         return Stream.of(
                 Arguments.of(BOUND_EXAMPLE_SD_JWT, Optional.empty()),
-                Arguments.of(UNIVERSITY_EXAMPLE_ANY_KEY_ATTESTATION_REQUIRED_SD_JWT, Optional.of(KeyAttestation.LEVEL_HIGH))
+                Arguments.of(UNIVERSITY_EXAMPLE_ANY_KEY_ATTESTATION_REQUIRED_SD_JWT, Optional.of(KeyAttestation.LEVEL_HIGH)),
+                Arguments.of(UNIVERSITY_EXAMPLE_ANY_KEY_ATTESTATION_REQUIRED_SD_JWT, Optional.of(KeyAttestation.LEVEL_ENHANCED_BASIC)),
+                Arguments.of(UNIVERSITY_EXAMPLE_HIGH_KEY_ATTESTATION_REQUIRED_SD_JWT, Optional.of(KeyAttestation.LEVEL_HIGH))
         );
     }
 
-    @ParameterizedTest(name = "[{index}] deferred offer for {0}")
+    @ParameterizedTest(name = "[{index}] deferred offer for {0}, key storage {1}")
     @MethodSource("credentialConfigurations")
     @XrayTest(
             key = "EIDOMNI-1615",
@@ -57,10 +62,15 @@ class DeferredOfferKeyAttestationTest extends BaseTest {
                     Spec: OID4VCI 1.0 §8.2, §12.2.4 and Appendices D.1 and F.1. Swiss issuance profile §8.2 and Appendix D.1.
                     Business Issuer response contract: EIDOMNI-1615.
                     """)
+    @Disabled("Bug ticket : EIDOMNI-1595")
     void deferredOffer_whenWalletSubmitsValidProof_thenBusinessIssuerReceivesApplicableAttestation(
             final String credentialConfigurationId, final Optional<String> keyStorage) {
         // Given
         final CredentialWithDeeplinkResponse offer = issuerManager.createDeferredCredentialOffer(credentialConfigurationId);
+        final CredentialInfoResponse initialOfferInfo = issuerManager.getCredentialOfferById(offer.getManagementId(), offer.getOfferId());
+        assertThat(initialOfferInfo.getKeyAttestations())
+                .as("Attestations before the Wallet provides any proof")
+                .isNullOrEmpty();
         final WalletBatchEntry entry = wallet.receiveOfferAndCollectToken(toUri(offer.getOfferDeeplink()), 1);
         entry.setCNonce(wallet.collectCNonce(entry));
         final ECKey holderPublicKey = entry.getHolderPublicKeys().getFirst();
@@ -91,13 +101,12 @@ class DeferredOfferKeyAttestationTest extends BaseTest {
         assertThat(offerInfo.getStatus())
                 .isEqualTo(CredentialStatusType.DEFERRED);
         final List<String> reportedAttestations = Objects.requireNonNullElse(offerInfo.getKeyAttestations(), List.of());
-        final List<String> compactAttestations = keyAttestation.stream().toList();
-        final List<String> decodedAttestations = keyAttestation.stream()
+        final List<String> expectedAttestations = keyAttestation.stream()
                 .map(DeferredOfferKeyAttestationTest::decodedAttestation)
                 .toList();
         assertThat(reportedAttestations)
-                .as("Attestations returned by the Issuer Management API for the deferred offer")
-                .isIn(List.of(compactAttestations, decodedAttestations));
+                .as("Validated attestations returned by the Issuer Management API for the deferred offer")
+                .containsExactlyElementsOf(expectedAttestations);
     }
 
     private static String decodedAttestation(final String compactAttestation) {

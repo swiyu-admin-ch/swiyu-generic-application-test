@@ -2,7 +2,9 @@ package ch.admin.bj.swiyu.swiyu_test_wallet.wallet.artefact;
 
 import ch.admin.bj.swiyu.swiyu_test_wallet.util.ECCryptoSupport;
 import com.nimbusds.jose.*;
+import com.nimbusds.jose.crypto.Ed25519Signer;
 import com.nimbusds.jose.jwk.ECKey;
+import com.nimbusds.jose.jwk.OctetKeyPair;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 
@@ -49,7 +51,8 @@ public final class KeyAttestation {
         private String keyStorage = LEVEL_HIGH;
         private Instant issuedAt = Instant.now();
         private Instant expiresAt = issuedAt.plus(LIFETIME);
-        private PrivateKey signingKey;
+        private JWSSigner signer;
+        private JWSAlgorithm signingAlgorithm = JWSAlgorithm.ES256;
         private String keyId;
         private String issuer;
         private final String nonce;
@@ -63,7 +66,22 @@ public final class KeyAttestation {
          * The attestation authority: its signing key, the {@code kid} (DID URL) the Issuer resolves, and the {@code iss}.
          */
         public Builder signedBy(final PrivateKey signingKey, final String keyId, final String issuer) {
-            this.signingKey = signingKey;
+            return signedBy(JWSAlgorithm.ES256, ECCryptoSupport.createECDSASigner(signingKey), keyId, issuer);
+        }
+
+        /** Uses the Ed25519 attestation authority supported by the issuer under EIDOMNI-1655. */
+        public Builder signedByEd25519(final OctetKeyPair signingKey, final String keyId, final String issuer) {
+            try {
+                return signedBy(JWSAlgorithm.Ed25519, new Ed25519Signer(signingKey), keyId, issuer);
+            } catch (JOSEException e) {
+                throw new IllegalStateException("Failed to prepare the Ed25519 attestation signer", e);
+            }
+        }
+
+        private Builder signedBy(final JWSAlgorithm algorithm, final JWSSigner signer,
+                                 final String keyId, final String issuer) {
+            this.signingAlgorithm = algorithm;
+            this.signer = signer;
             this.keyId = keyId;
             this.issuer = issuer;
             return this;
@@ -92,7 +110,7 @@ public final class KeyAttestation {
 
         public String build() {
             try {
-                final JWSHeader header = new JWSHeader.Builder(JWSAlgorithm.ES256)
+                final JWSHeader header = new JWSHeader.Builder(signingAlgorithm)
                         .type(new JOSEObjectType(TYP))
                         .keyID(keyId)
                         .customParam("profile_version", "swiss-profile-issuance:1.0.0")
@@ -106,7 +124,7 @@ public final class KeyAttestation {
                         .claim("attested_keys", List.of(attestedKey.toPublicJWK().toJSONObject()))
                         .build();
                 final SignedJWT jwt = new SignedJWT(header, claims);
-                jwt.sign(ECCryptoSupport.createECDSASigner(signingKey));
+                jwt.sign(signer);
                 return jwt.serialize();
             } catch (JOSEException e) {
                 throw new IllegalStateException("Failed to create the key attestation", e);

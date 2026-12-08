@@ -81,4 +81,26 @@ class DisclosureSelectorTest {
         assertThat(selectedDisclosures(claim("does_not_exist")))
                 .isEmpty();
     }
+    @Test
+    void select_whenAnEntireObjectIsRequested_thenItsNestedClaimsAreIncluded() {
+        assertThat(selectedDisclosures(claim("address")))
+                .containsExactly(credential.addressDisclosure(), credential.streetDisclosure(), credential.localityDisclosure());
+    }
+
+    @Test
+    void matchingClaims_whenTheQueryRestrictsAnArrayValue_thenOnlyMatchingElementIsSelected() {
+        final var nationality = claim("nationalities", null).values(List.of("CH"));
+        final var matching = DisclosureSelector.matchingClaims(credential.serialized(), List.of(nationality));
+        assertThat(matching)
+                .isPresent();
+        assertThat(selectedDisclosures(matching.orElseThrow().toArray(DcqlClaimDto[]::new)))
+                .containsExactly(credential.nationalitiesDisclosure(), credential.chDisclosure());
+    }
+
+    @Test
+    void matchingClaims_whenARequiredClaimIsAbsent_thenCredentialIsNotSuitable() {
+        final var matching = DisclosureSelector.matchingClaims(credential.serialized(), List.of(claim("nickname")));
+        assertThat(matching)
+                .isEmpty();
+    }
 }

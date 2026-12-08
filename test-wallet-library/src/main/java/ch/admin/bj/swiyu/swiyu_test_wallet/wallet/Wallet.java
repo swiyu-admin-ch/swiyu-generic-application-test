@@ -14,6 +14,9 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.issuer.ServiceLocationContext;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.credential_response.CredentialResponse;
 import ch.admin.bj.swiyu.swiyu_test_wallet.util.ECCryptoSupport;
 import ch.admin.bj.swiyu.swiyu_test_wallet.verifier.VerificationRequestObject;
+import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.TrustedWalletSigner;
+import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.credential.HeldCredential;
+import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.credential.WalletCredentialSelector;
 import com.nimbusds.jose.jwk.Curve;
 import com.nimbusds.jose.jwk.ECKey;
 import com.nimbusds.jose.jwk.KeyUse;
@@ -70,6 +73,10 @@ public class Wallet {
     private ECKey dpopPublicKey;
     private MockAttestationAuthority mockAttestationAuthority;
     private TrustConfig trustConfig;
+    // An explicitly trusted fixture key enables verification of signed Issuer and Authorization Server Metadata.
+    private TrustedWalletSigner trustedIssuerMetadataSigner;
+    // The credential signing key is independently established; it need not be the metadata signing key.
+    private TrustedWalletSigner trustedCredentialSigner;
 
     public Wallet(RestClient restClient, ServiceLocationContext issuerContext, ServiceLocationContext verifierContext) {
         this.restClient = restClient;
@@ -269,8 +276,22 @@ public class Wallet {
         return verifier.getVerificationDetails(verificationDeeplink);
     }
 
+    /** Raw Request Object access for legacy and deliberate protocol-artifact tests; does not establish verifier trust. */
     public RequestObject getVerificationRequestObject(String verificationDeeplink) {
         return verifier.getVerificationRequestObject(verificationDeeplink);
+    }
+
+    public VerifiedVerificationRequest getVerifiedVerificationRequest(String deeplink, TrustedWalletSigner signer) {
+        return verifier.getVerifiedVerificationRequest(deeplink, signer);
+    }
+
+    /** Match a credential from the holder's inventory, then create only the requested disclosures and key binding. */
+    public String createMatchingPresentation(VerifiedVerificationRequest request, List<HeldCredential> inventory) {
+        return WalletCredentialSelector.createPresentation(request, inventory);
+    }
+
+    public ResponseEntity<String> respondToVerifiedRequest(VerifiedVerificationRequest request, String presentation) {
+        return verifier.respondToVerifiedRequest(request, presentation);
     }
 
     public String getVerificationDetailSigned(String verificationDeeplink) {

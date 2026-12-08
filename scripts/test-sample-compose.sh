@@ -1,42 +1,83 @@
 #!/usr/bin/env bash
 set -euo pipefail
+set +x
+umask 077
 
 usage() {
-    printf 'Usage: %s <issuer|verifier> <sample.compose.yml> [--image <reference>]\n' "$0" >&2
-    printf '       %s pair <issuer-sample> <verifier-sample> <issuer-image> <verifier-image>\n' "$0" >&2
+    printf 'Usage: %s <issuer|verifier> <sample.compose.yml>\n' "$0" >&2
+    printf '       %s pair <issuer-sample> <verifier-sample>\n' "$0" >&2
     exit 2
 }
 
 component=${1:-}
 case "$component" in
-    pair) [[ $# == 5 && -n $4 && -n $5 ]] || usage ;;
-    issuer|verifier)
-        [[ $# == 2 || $# == 4 ]] || usage
-        [[ $# == 2 || ( $3 == --image && -n $4 ) ]] || usage
-        ;;
+    pair) [[ $# == 3 ]] || usage ;;
+    issuer|verifier) [[ $# == 2 ]] || usage ;;
     *) usage ;;
 esac
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 phase=preflight
 compose_started=false
+live=${SAMPLE_LIVE_REGISTRIES:-false}
+trusted=${SAMPLE_TRUSTED_REGISTRIES:-false}
+live_lock_acquired=false
 
 fail() {
     printf 'FAIL [%s/%s] %s\n' "$component" "$phase" "$*" >&2
     exit 1
 }
 
+[[ $live == true || $live == false ]] || fail 'Invalid registry mode'
+[[ $trusted == true || $trusted == false ]] || fail 'Invalid trusted mode'
+if "$trusted" && ! "$live"; then fail 'TP2.0 requires real Sandbox registries'; fi
+if "$live" && [[ $component != pair ]]; then fail 'Real registries require the paired Wallet journey'; fi
+issuer_tag=${ISSUER_IMAGE_TAG:-}
+verifier_tag=${VERIFIER_IMAGE_TAG:-}
+for tag in "$issuer_tag" "$verifier_tag"; do
+    [[ -z $tag || $tag =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || fail 'Invalid image tag'
+done
+# Empty overrides must not shadow any image tag variables in the shipped .env.
+[[ -n $issuer_tag ]] || unset ISSUER_IMAGE_TAG
+[[ -n $verifier_tag ]] || unset VERIFIER_IMAGE_TAG
 for command in docker curl jq git; do
     command -v "$command" > /dev/null || fail "Required command is missing: $command"
 done
 project="swiyu-sample-$component-$$-$RANDOM"
+if "$live"; then project=swiyu-sample-live; fi
 work_dir=$(mktemp -d)
 body="$work_dir/response.json"
 maven_log="$work_dir/maven.log"
+compose_log="$work_dir/compose.log"
 compose=(docker compose --progress quiet --env-file /dev/null --project-name "$project")
+
+run_compose() {
+    if "$live"; then
+        "${compose[@]}" "$@" >> "$compose_log" 2>&1
+    else
+        "${compose[@]}" "$@"
+    fi
+}
 
 write_diagnostics() {
     local log_dir="$repo_root/target/sample-logs"
+    if "$live"; then
+        # Never place real registry diagnostics inside a repository or public artifact.
+        log_dir="$live_state_dir/logs"
+        mkdir -p -- "$log_dir" || return
+        chmod 700 "$log_dir" || return
+        local private_log="$log_dir/$project-$(date +%Y%m%d-%H%M%S).log"
+        {
+            cat -- "$compose_log" "$maven_log" 2>/dev/null || true
+            if "$compose_started"; then
+                "${compose[@]}" ps --all || true
+                "${compose[@]}" logs --no-color --tail 250 || true
+            fi
+        } > "$private_log" 2>&1 || return
+        chmod 600 "$private_log"
+        printf '[Compose] Private local diagnostics saved (not uploaded)\n' >&2
+        return
+    fi
     local log_file="$log_dir/$project.log"
     mkdir -p -- "$log_dir" || return
     {
@@ -67,17 +108,25 @@ cleanup() {
     local status=$?
     if (( status != 0 )); then
         printf 'Failed phase: %s/%s (exit %s)\n' "$component" "$phase" "$status" >&2
-        if "$compose_started"; then
+        if "$compose_started" || ( "$live" && "$live_lock_acquired" ); then
             write_diagnostics || printf '[Compose] Could not save diagnostics for %s\n' "$project" >&2
         fi
     fi
     if "$compose_started"; then
         printf '[Compose] Cleaning up the sample project\n'
-        if ! "${compose[@]}" down --volumes; then
+        local cleanup_failed=false
+        if "$live"; then
+            run_compose down || cleanup_failed=true
+        else
+            run_compose down --volumes || cleanup_failed=true
+        fi
+        if "$cleanup_failed"; then
             printf 'FAIL [%s/cleanup] Docker Compose could not remove project %s\n' "$component" "$project" >&2
+            printf 'Failed phase: %s/cleanup (exit 1)\n' "$component" >&2
             status=1
         fi
     fi
+    if "$live_lock_acquired"; then rmdir -- "$live_lock"; fi
     rm -rf -- "$work_dir"
     if (( status == 0 )); then
         printf 'PASS [%s] %s\n' "$component" "$outcome"
@@ -89,25 +138,94 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-# Use the local identity fixtures. The checked-in sample .env files contain user placeholders.
-fixtures=$(
-    unset ISSUER_ID DID_STATUS_LIST_VERIFICATION_METHOD DID_SDJWT_VERIFICATION_METHOD
-    unset VERIFIER_DID DID_VERIFICATION_METHOD
-    docker compose --env-file /dev/null --file "$repo_root/compose.yaml" config --format json
-)
+if "$live"; then
+    registry_env=${SAMPLE_REGISTRY_ENV:-"$HOME/.config/swiyu/sample-tests/registry.env"}
+    [[ -f $registry_env && ! -L $registry_env && -O $registry_env ]] || fail 'Private registry configuration is missing or not owned by the current user'
+    if [[ $(uname -s) == Darwin ]]; then
+        permissions=$(stat -f '%Lp' "$registry_env")
+    else
+        permissions=$(stat -c '%a' "$registry_env")
+    fi
+    [[ $permissions == 600 ]] || fail 'The registry configuration must have permissions 600'
+    config_dir=$(cd -- "$(dirname -- "$registry_env")" && pwd -P)
+    registry_env="$config_dir/$(basename -- "$registry_env")"
+    [[ $config_dir != "$repo_root" && $config_dir != "$repo_root/"* ]] || fail 'Keep the live registry configuration outside the repository'
+    live_state_dir=$config_dir
+    # Preserve the existing default local database; other env files receive their own state and volume.
+    if [[ $registry_env != "$HOME/.config/swiyu/sample-tests/registry.env" ]]; then
+        state_id=$(printf '%s' "$registry_env" | git hash-object --stdin)
+        state_id=${state_id:0:12}
+        project="swiyu-sample-live-$state_id"
+        live_state_dir="$config_dir/.sample-state-$state_id"
+        mkdir -p -- "$live_state_dir"
+        chmod 700 "$live_state_dir"
+        compose=(docker compose --progress quiet --env-file /dev/null --project-name "$project")
+    fi
+    live_lock="$live_state_dir/.sample-run-lock"
+    mkdir -- "$live_lock" || fail 'A live sample run is already active'
+    live_lock_acquired=true
+    # The operator supplies this trusted shell configuration locally; its content is never printed.
+    source "$registry_env" > /dev/null 2>&1 || fail 'Could not load private registry configuration'
+    for name in ISSUER_ID DID_STATUS_LIST_VERIFICATION_METHOD DID_SDJWT_VERIFICATION_METHOD VERIFIER_DID \
+        DID_VERIFICATION_METHOD SDJWT_KEY_FILE STATUS_LIST_KEY_FILE SIGNING_KEY_FILE SWIYU_PARTNER_ID \
+        ISSUER_CUSTOMER_KEY ISSUER_CUSTOMER_SECRET ISSUER_ACCESS_TOKEN ISSUER_REFRESH_TOKEN \
+        SWIYU_STATUS_REGISTRY_API_URL SWIYU_STATUS_REGISTRY_TOKEN_URL; do
+        [[ -n ${!name:-} ]] || fail "Missing live configuration: $name"
+    done
+    for key_file in "$SDJWT_KEY_FILE" "$STATUS_LIST_KEY_FILE" "$SIGNING_KEY_FILE"; do
+        [[ -f $key_file && -r $key_file ]] || fail 'A signing key file is missing or unreadable'
+    done
+    [[ ${SWIYU_STATUS_REGISTRY_API_URL%/} == https://status-reg-api.trust-infra.swiyu-int.admin.ch ]] || fail 'Only the Sandbox Status Registry is supported'
+    [[ $SWIYU_STATUS_REGISTRY_TOKEN_URL == https://keymanager-prd.api.admin.ch/keycloak/realms/APIGW/protocol/openid-connect/token ]] || fail 'Unexpected token renewal endpoint'
+    for did in "$ISSUER_ID" "$VERIFIER_DID"; do
+        [[ $did == did:webvh:*:identifier-reg.trust-infra.swiyu-int.admin.ch:api:v1:did:* ]] || fail 'Only Sandbox did:webvh identities are supported'
+    done
+    identity_hash=$(printf '%s\n' "$SWIYU_PARTNER_ID" "$ISSUER_ID" | git hash-object --stdin)
+    if [[ -f "$live_state_dir/identity.sha" ]]; then
+        [[ $(cat "$live_state_dir/identity.sha") == "$identity_hash" ]] || fail 'The configuration identity does not match the persisted issuer state'
+    else
+        printf '%s\n' "$identity_hash" > "$live_state_dir/identity.sha"
+    fi
+    if "$trusted"; then
+        for name in VERIFIER_CUSTOMER_KEY VERIFIER_CUSTOMER_SECRET VERIFIER_REFRESH_TOKEN SWIYU_TMS_AUTHORING_URL SWIYU_TMS_OAUTH_TOKEN_URL; do
+            [[ -n ${!name:-} ]] || fail "Missing trusted configuration: $name"
+        done
+        [[ ${SWIYU_TMS_AUTHORING_URL%/} == https://trust-reg-api.trust-infra.swiyu-int.admin.ch ]] || fail 'Only the Sandbox TMS is supported'
+        [[ $SWIYU_TMS_OAUTH_TOKEN_URL == "$SWIYU_STATUS_REGISTRY_TOKEN_URL" ]] || fail 'Unexpected TMS token renewal endpoint'
+        verifier_hash=$(printf '%s\n' "$SWIYU_PARTNER_ID" "$VERIFIER_DID" | git hash-object --stdin)
+        if [[ -f "$live_state_dir/verifier-identity.sha" ]]; then
+            [[ $(cat "$live_state_dir/verifier-identity.sha") == "$verifier_hash" ]] || fail 'The Verifier identity does not match its persisted TMS state'
+        else
+            printf '%s\n' "$verifier_hash" > "$live_state_dir/verifier-identity.sha"
+        fi
+        printf '[Sample flow] Using real Sandbox DID, Status and TP2.0 Trust registries\n'
+    else
+        printf '[Sample flow] Using real Sandbox DID and Status registries (TP2.0 onboarding not required)\n'
+    fi
+else
+    fixtures=$(
+        unset ISSUER_ID DID_STATUS_LIST_VERIFICATION_METHOD DID_SDJWT_VERIFICATION_METHOD
+        unset VERIFIER_DID DID_VERIFICATION_METHOD
+        docker compose --env-file /dev/null --file "$repo_root/compose.yaml" config --format json
+    )
+fi
 
 # Render each sample separately because each supplies its own EXTERNAL_URL.
 prepare_sample() (
-    local sample_component=$1 sample_path=$2 image_override=$3
-    local service database name value sample_commit sample
+    local sample_component=$1 sample_path=$2
+    local service database name value sample_commit sample image_tag sample_env
     local fixture_variables=()
     local override="$work_dir/$sample_component.override.yaml"
     [[ -f "$sample_path" ]] || fail "Sample file not found: $sample_path"
     sample=$(cd -- "$(dirname -- "$sample_path")" && pwd)/$(basename -- "$sample_path")
+    sample_env="$(dirname -- "$sample")/.env"
+    [[ -f $sample_env ]] || sample_env=/dev/null
+    local sample_compose=(docker compose --progress quiet --env-file "$sample_env" --project-name "$project")
 
     if [[ $sample_component == issuer ]]; then
         service=swiyu-issuer-service
         database=postgres
+        image_tag=$issuer_tag
         fixture_variables=(ISSUER_ID DID_STATUS_LIST_VERIFICATION_METHOD STATUS_LIST_KEY
             DID_SDJWT_VERIFICATION_METHOD SDJWT_KEY SWIYU_PARTNER_ID SWIYU_STATUS_REGISTRY_CUSTOMER_KEY
             SWIYU_STATUS_REGISTRY_CUSTOMER_SECRET SWIYU_STATUS_REGISTRY_BOOTSTRAP_REFRESH_TOKEN
@@ -115,42 +233,111 @@ prepare_sample() (
     else
         service=verifier-service
         database=verifier_postgres
+        image_tag=$verifier_tag
         fixture_variables=(VERIFIER_DID DID_VERIFICATION_METHOD SIGNING_KEY)
     fi
 
-    for name in "${fixture_variables[@]}"; do
-        value=$(jq -er --arg service "$service" --arg name "$name" \
-            '.services[$service].environment[$name] | strings | select(length > 0)' <<< "$fixtures") ||
-            fail "Missing test fixture: $name"
-        export "$name=$value"
-    done
+    if "$live"; then
+        if [[ $sample_component == issuer ]]; then
+            export ISSUER_ID DID_STATUS_LIST_VERIFICATION_METHOD DID_SDJWT_VERIFICATION_METHOD SWIYU_PARTNER_ID
+            export SWIYU_STATUS_REGISTRY_API_URL SWIYU_STATUS_REGISTRY_TOKEN_URL
+            export SWIYU_STATUS_REGISTRY_CUSTOMER_KEY="$ISSUER_CUSTOMER_KEY"
+            export SWIYU_STATUS_REGISTRY_CUSTOMER_SECRET="$ISSUER_CUSTOMER_SECRET"
+            export SWIYU_STATUS_REGISTRY_BOOTSTRAP_REFRESH_TOKEN="$ISSUER_REFRESH_TOKEN"
+            export SWIYU_STATUS_REGISTRY_ACCESS_TOKEN="$ISSUER_ACCESS_TOKEN"
+            SDJWT_KEY=$(cat -- "$SDJWT_KEY_FILE")
+            STATUS_LIST_KEY=$(cat -- "$STATUS_LIST_KEY_FILE")
+            export SDJWT_KEY STATUS_LIST_KEY
+        else
+            SIGNING_KEY=$(cat -- "$SIGNING_KEY_FILE")
+            export VERIFIER_DID DID_VERIFICATION_METHOD SIGNING_KEY
+            if "$trusted"; then
+                export SWIYU_TMS_AUTHORING_URL SWIYU_TMS_OAUTH_TOKEN_URL
+                export SWIYU_TMS_OAUTH_CLIENT_ID="$VERIFIER_CUSTOMER_KEY"
+                export SWIYU_TMS_OAUTH_CLIENT_SECRET="$VERIFIER_CUSTOMER_SECRET"
+                export SWIYU_TMS_BOOTSTRAP_REFRESH_TOKEN="$VERIFIER_REFRESH_TOKEN"
+            fi
+        fi
+    else
+        for name in "${fixture_variables[@]}"; do
+            value=$(jq -er --arg service "$service" --arg name "$name" \
+                '.services[$service].environment[$name] | strings | select(length > 0)' <<< "$fixtures") ||
+                fail "Missing test fixture: $name"
+            export "$name=$value"
+        done
+        export SWIYU_STATUS_REGISTRY_ACCESS_TOKEN=local-sample-token
+    fi
     export EXTERNAL_URL="https://$sample_component.example.test"
     if [[ $component == pair ]]; then
         export EXTERNAL_URL="http://$sample_component.example.test"
     fi
     export SPRING_APPLICATION_NAME="swiyu-sample-$sample_component"
-    export SWIYU_STATUS_REGISTRY_ACCESS_TOKEN=local-sample-token
 
     cat > "$override" <<EOF
 services:
   $database:
     ports: !reset []
+EOF
+    if "$trusted" && [[ $sample_component == verifier ]]; then
+        # Preserve rotated TMS tokens and registered vqPS between trusted local runs.
+        cat >> "$override" <<'EOF'
+    volumes:
+      - verifier_db_data:/var/lib/postgresql/data
+EOF
+    fi
+    cat >> "$override" <<EOF
   $service:
     platform: linux/amd64
     ports: !override
       - "127.0.0.1::8080"
 EOF
-    if [[ -n $image_override ]]; then
-        printf '    image: %s\n' "$(jq -n --arg image "$image_override" '$image')" >> "$override"
+    if [[ -n $image_tag ]]; then
+        printf '    image: ghcr.io/swiyu-admin-ch/swiyu-%s:%s\n' "$sample_component" "$image_tag" >> "$override"
     fi
-    if [[ $component == pair && $sample_component == verifier ]]; then
+    if "$live"; then
+        cat >> "$override" <<'EOF'
+    environment:
+      LOGGING_LEVEL_CH_ADMIN_BJ_SWIYU: INFO
+EOF
+        if "$trusted"; then
+            cat >> "$override" <<'EOF'
+      SWIYU_TRUST_REGISTRY_API_URL: https://trust-reg.trust-infra.swiyu-int.admin.ch
+EOF
+        else
+            cat >> "$override" <<'EOF'
+      SWIYU_TRUST_REGISTRY_API_URL: ""
+EOF
+        fi
+        if [[ $sample_component == verifier ]]; then
+            cat >> "$override" <<'EOF'
+      ADDITIONAL_AUDIT_INFORMATION_CREDENTIAL_EVALUATION_ENABLED: "true"
+EOF
+            if "$trusted"; then
+                cat >> "$override" <<'EOF'
+      SWIYU_TRUST_ISSUER_DID: did:webvh:QmdVPcfEJgvQAJKEjaTWAhskT1kc59KZQiXNenqHBB7iH5:identifier-reg.trust-infra.swiyu-int.admin.ch:api:v1:did:4c131dc4-ced1-454b-bbd4-9401c7512e37
+      SWIYU_TMS_AUTHORING_URL: ${SWIYU_TMS_AUTHORING_URL}
+      SWIYU_TMS_OAUTH_TOKEN_URL: ${SWIYU_TMS_OAUTH_TOKEN_URL}
+      SWIYU_TMS_OAUTH_CLIENT_ID: ${SWIYU_TMS_OAUTH_CLIENT_ID}
+      SWIYU_TMS_OAUTH_CLIENT_SECRET: ${SWIYU_TMS_OAUTH_CLIENT_SECRET}
+      SWIYU_TMS_BOOTSTRAP_REFRESH_TOKEN: ${SWIYU_TMS_BOOTSTRAP_REFRESH_TOKEN}
+volumes:
+  verifier_db_data:
+EOF
+            else
+                cat >> "$override" <<'EOF'
+      SWIYU_TRUST_ISSUER_DID: ""
+      SWIYU_TMS_AUTHORING_URL: ""
+EOF
+            fi
+        fi
+    elif [[ $component == pair && $sample_component == verifier ]]; then
         cat >> "$override" <<'EOF'
     environment:
       APPLICATION_ACCEPTED_REGISTRY_HOSTS_0: mockserver
       URL_REWRITE_MAPPING: '{"https://mockserver":"http://mockserver"}'
 EOF
     fi
-    if [[ $sample_component == issuer ]]; then
+    if ! "$live" && [[ $sample_component == issuer ]]; then
         local mock_image mock_config
         mock_image=$(jq -er '.services.mockServer.image' <<< "$fixtures")
         mock_config=$(jq -n --arg path "$repo_root/init.json" '$path')
@@ -169,16 +356,21 @@ EOF
 
     sample_commit=$(git -C "$(dirname -- "$sample")" rev-parse HEAD 2>/dev/null || printf 'unknown')
     printf 'Sample commit: %s %s (blob %s)\n' "$sample_component" "$sample_commit" "$(git hash-object -- "$sample")"
-    "${compose[@]}" --file "$sample" --file "$override" config --format json > "$work_dir/$sample_component.json"
+    # The shipped .env is used for sample defaults; missing sample settings are not synthesized.
+    if "$live"; then
+        "${sample_compose[@]}" --file "$sample" --file "$override" config --format json > "$work_dir/$sample_component.json" 2>> "$compose_log"
+    else
+        "${sample_compose[@]}" --file "$sample" --file "$override" config --format json > "$work_dir/$sample_component.json"
+    fi
 )
 
 phase=compose-config
 if [[ $component == pair ]]; then
-    prepare_sample issuer "$2" "$4"
-    prepare_sample verifier "$3" "$5"
+    prepare_sample issuer "$2"
+    prepare_sample verifier "$3"
     sample_configs=("$work_dir/issuer.json" "$work_dir/verifier.json")
 else
-    prepare_sample "$component" "$2" "${4:-}"
+    prepare_sample "$component" "$2"
     sample_configs=("$work_dir/$component.json")
 fi
 for sample_config in "${sample_configs[@]}"; do
@@ -187,14 +379,14 @@ for sample_config in "${sample_configs[@]}"; do
     printf 'Image reference: %s\n' "$image"
 done
 
-"${compose[@]}" config --quiet
+run_compose config --quiet
 
 phase=image-pull
 printf '[Compose] Pulling the application images and their dependencies\n'
-"${compose[@]}" pull --quiet
+run_compose pull --quiet
 
 compose_started=true
-if [[ $component != verifier ]]; then
+if ! "$live" && [[ $component != verifier ]]; then
     phase=mockserver
     printf '[Compose] Starting MockServer with the local DID and registry fixtures\n'
     "${compose[@]}" up --wait --wait-timeout 45 --pull never mockserver
@@ -203,7 +395,7 @@ fi
 phase=startup
 deadline=$((SECONDS + 120))
 printf '[Compose] Starting the sample applications and their PostgreSQL databases\n'
-"${compose[@]}" up --detach --pull never
+run_compose up --detach --pull never
 
 http_request() {
     local path=$1
@@ -253,12 +445,22 @@ case "$component" in
 
         phase=wallet-flow
         printf '[Sample flow] Starting the OID4VCI issuance and OID4VP presentation\n'
+        flow_options=(-Dsample.live=false)
+        if "$live"; then
+            flow_options=(-Dsample.live=true -Dsample.status-list-state="$live_state_dir/status-list.id")
+        fi
+        if "$trusted"; then
+            flow_options+=(-Dsample.trusted=true -Dsample.verifier.did="$VERIFIER_DID" \
+                -Dsample.issuer.key.id="$DID_SDJWT_VERIFICATION_METHOD" -Dsample.verifier.key.id="$DID_VERIFICATION_METHOD")
+        fi
         (
             cd -- "$repo_root"
+            unset ISSUER_CUSTOMER_KEY ISSUER_CUSTOMER_SECRET ISSUER_ACCESS_TOKEN ISSUER_REFRESH_TOKEN
+            unset VERIFIER_CUSTOMER_KEY VERIFIER_CUSTOMER_SECRET VERIFIER_ACCESS_TOKEN VERIFIER_REFRESH_TOKEN
             ./mvnw -B -q --no-transfer-progress -pl test-wallet-application -am test \
                 -Dtest=SampleComposeFlowTest -Dsurefire.failIfNoSpecifiedTests=false \
                 -Dsample.compose=true -Dsample.issuer.url="$issuer_url" \
-                -Dsample.verifier.url="$verifier_url" -Dsample.issuer.did="$issuer_did"
+                -Dsample.verifier.url="$verifier_url" -Dsample.issuer.did="$issuer_did" "${flow_options[@]}"
         ) 2>&1 | tee "$maven_log" | awk '
             match($0, /\[(OID4VCI|OID4VP|Wallet HTTP)\] /) {
                 print substr($0, RSTART)

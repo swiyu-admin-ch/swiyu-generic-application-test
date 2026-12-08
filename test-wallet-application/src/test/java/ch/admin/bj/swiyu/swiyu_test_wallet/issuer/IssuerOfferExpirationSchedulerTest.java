@@ -113,10 +113,11 @@ class IssuerOfferExpirationSchedulerTest extends BaseTest {
                             .isNull();
                 }
             });
-            assertThat(issuerContainer.getLogs())
+            // The failed offer may be processed after the healthy offers in the same scheduler run.
+            await().atMost(EXPIRATION_TIMEOUT).untilAsserted(() -> assertThat(issuerContainer.getLogs())
                     .contains("Could not expire offer " + broken.getOfferId())
                     .contains("Could not deserialize string to java type")
-                    .contains("CredentialRequestClass");
+                    .contains("CredentialRequestClass"));
             assertThat(readOffer(broken))
                     .isEqualTo(corruptBroken);
 

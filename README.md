@@ -138,17 +138,21 @@ so enable AMD64 emulation when testing on an ARM host.
 ```bash
 ./scripts/test-sample-compose.sh issuer ../swiyu-issuer/sample.compose.yml
 ./scripts/test-sample-compose.sh verifier ../swiyu-verifier/sample.compose.yml
-./scripts/test-sample-compose.sh issuer ../swiyu-issuer/sample.compose.yml --image ghcr.io/swiyu-admin-ch/swiyu-issuer:stable
 ```
 
-Each check uses the sample's declared image by default. It starts the sample in an isolated Compose project with local
-test fixtures, verifies PostgreSQL health and application readiness, and reads the sample metadata. The Issuer check
-creates an offer and reads back `OFFERED`. The Verifier check creates a verification and reads back `PENDING`.
+Each check uses the official sample, including its configured image and shipped `.env` settings.
+Missing or invalid sample settings are reported as failures, not patched in the component.
+It starts the sample in an isolated Compose project with local test fixtures, verifies PostgreSQL health and
+application readiness, and reads the sample metadata. The Issuer check creates an offer and reads back `OFFERED`.
+The Verifier check creates a verification and reads back `PENDING`.
 
-To run the complete Wallet journey, use JDK 25 or newer and pass the Issuer GHCR tag first and the Verifier tag second.
-Both samples start in the same Compose project with a local MockServer for DID resolution.
+To run the complete Wallet journey, use JDK 25 or newer. Both samples start in the same Compose project with a local
+MockServer for DID resolution. By default, each sample's configured image is used. Optional image tags override the
+corresponding component without editing the checked-out sample files. The `ISSUER_IMAGE_TAG` and
+`VERIFIER_IMAGE_TAG` environment variables can also override the sample tags when no command-line tag is specified.
 
 ```bash
+./scripts/run-sample-tests.sh
 ./scripts/run-sample-tests.sh 5.1.1 5.1.1
 ```
 
@@ -157,10 +161,81 @@ flow using `direct_post.jwt`. The test reads `ISSUED` from the Issuer and `SUCCE
 each protocol step, one line per Wallet HTTP response, the sample commits, and the executed image digests. On failure,
 the runner prints the failed phase and saves detailed diagnostics under `target/sample-logs/`.
 
-The **Docker Compose Sample Smoke Tests** workflow runs the individual checks with the declared image and with `:stable`
-daily at 04:00 UTC and on demand. It also runs the complete Wallet journey with `:stable` by default. A manual dispatch
-can select both image tags for that journey. To reproduce an individual check, check out the recorded sample commit and
-pass `--image <repository>@<digest>`.
+### Sample journey with the real Sandbox registries (local opt-in)
+
+Use two published Sandbox `did:webvh` identities with matching signing keys and a dedicated Issuer API application
+subscribed to the Status Registry. TP2.0 profile verification is not required for this journey: the Business Verifier
+explicitly accepts the Issuer DID. No MockServer is started in this mode.
+
+```bash
+./scripts/run-sample-tests.sh --live 5.1.1 5.1.1
+```
+
+The runner reads a private, operator-owned shell configuration (`~/.config/swiyu/sample-tests/registry.env`, or
+`SAMPLE_REGISTRY_ENV`) with permissions `600`. Set `ISSUER_ID`, `DID_SDJWT_VERIFICATION_METHOD`,
+`DID_STATUS_LIST_VERIFICATION_METHOD`, `SDJWT_KEY_FILE`, `STATUS_LIST_KEY_FILE`, `VERIFIER_DID`,
+`DID_VERIFICATION_METHOD`, `SIGNING_KEY_FILE`, `SWIYU_PARTNER_ID`, `ISSUER_CUSTOMER_KEY`,
+`ISSUER_CUSTOMER_SECRET`, `ISSUER_ACCESS_TOKEN`, `ISSUER_REFRESH_TOKEN`, `SWIYU_STATUS_REGISTRY_API_URL`, and
+`SWIYU_STATUS_REGISTRY_TOKEN_URL`. Keep the configuration and PEM files outside the repository.
+
+The first run creates one real Status List; subsequent runs reuse its ID from the private configuration directory.
+The Verifier must report `SUCCESS` and a `VALID` credential status. The live Issuer's PostgreSQL volume is
+preserved between runs to retain the list and the rotated OAuth refresh token. Do not delete this volume or the saved
+Status List ID independently. The bootstrap refresh token is single-use; if the stored token expires, provide a fresh
+one from the API portal. Raw diagnostics are saved only in the private local configuration directory on failure.
+The real registry mode runs locally. Results can be imported into Jira/Xray using the local JUnit XML report.
+
+### Local sample journey using the Sandbox registries
+
+Run the official samples against real, published Sandbox `did:webvh` identities and the Status Registry without
+TP2.0 onboarding. The Business Verifier explicitly accepts the Issuer DID. No MockServer is started.
+
+```bash
+./scripts/run-sample-tests.sh --env-file "$HOME/.config/swiyu/sample-tests/registry.env" 5.1.1 5.1.1
+```
+
+The private environment file must be outside the repository, owned by the current user, and have permissions `600`.
+It provides `ISSUER_ID`, `DID_SDJWT_VERIFICATION_METHOD`, `DID_STATUS_LIST_VERIFICATION_METHOD`, `SDJWT_KEY_FILE`,
+`STATUS_LIST_KEY_FILE`, `VERIFIER_DID`, `DID_VERIFICATION_METHOD`, `SIGNING_KEY_FILE`, `SWIYU_PARTNER_ID`,
+`ISSUER_CUSTOMER_KEY`, `ISSUER_CUSTOMER_SECRET`, `ISSUER_ACCESS_TOKEN`, `ISSUER_REFRESH_TOKEN`,
+`SWIYU_STATUS_REGISTRY_API_URL`, and `SWIYU_STATUS_REGISTRY_TOKEN_URL`. The key-file variables reference local PEM files.
+The component's shipped `.env` supplies its normal defaults; missing sample configuration is not patched.
+
+The live Issuer database volume and the private Status List ID are retained for subsequent runs. This preserves the
+Status List indexes and the single-use rotating refresh token. Do not remove either independently. Each separate
+environment file gets its own persisted state, so use a stable path and a dedicated issuer API application per identity.
+If the stored refresh token expires, obtain a new bootstrap token from the API self-service portal. The fixture-based
+smoke test also remains available locally.
+
+When both Sandbox DIDs have active TP2.0 Identity Trust Statements, run the trusted variant:
+
+```bash
+./scripts/run-sample-tests.sh --trusted --env-file "$HOME/.config/swiyu/sample-tests/registry.env" 5.2.0 5.2.0
+```
+
+The private configuration additionally provides `VERIFIER_CUSTOMER_KEY`, `VERIFIER_CUSTOMER_SECRET`,
+`VERIFIER_REFRESH_TOKEN`, `SWIYU_TMS_AUTHORING_URL`, and `SWIYU_TMS_OAUTH_TOKEN_URL`. This mode retains the Verifier
+database as well as the Issuer database. The Verifier's rotating TMS token and the registered verification purpose
+can thus be reused. The Wallet validates the signed metadata and Request Object, the Identity Trust Statements and
+their status lists, and the real vqPS. The Verifier must return `SUCCESS`, `VALID`, and trust method
+`TRUST_PROTOCOL_2_0` with `isTrusted=true` without an accepted Issuer DID allowlist.
+
+The Sandbox runs use the registry host allowlists supplied by the Issuer and Verifier samples. They do not add or
+replace accepted registry hosts. A missing host in the selected sample or image is a test failure, not patched by the runner.
+
+### Import sample results into Jira/Xray
+
+Every paired run produces a local JUnit XML report at `target/sample-reports/<run-id>/TEST-junit-jupiter.xml`.
+The runner prints the exact report path at the end of the execution. Like the standard and HSM E2E reports, the XML
+uses the JUnit testcase identity and Xray metadata of `SampleComposeFlowTest`. It represents the entire sample journey
+as one test, including failures before Maven starts or during Compose cleanup. Separate runs keep separate reports.
+
+Import this XML as a JUnit execution result in Jira/Xray. The report includes the mode, image tags, executed image
+digests, sample revisions, duration, and completed milestones, including TP2.0 in trusted mode. It excludes credentials,
+DIDs, status list identifiers, private configuration, JVM properties and raw diagnostics. For real registry runs, use
+this sanitized report rather than the raw Maven report in `test-wallet-application/target/`.
+
+The report directory is Git-ignored. No GitHub workflow, Git commit, or publishing token is needed.
 
 ## Project Structure
 

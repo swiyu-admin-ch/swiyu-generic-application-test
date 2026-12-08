@@ -13,6 +13,10 @@ import tools.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
+import static ch.admin.bj.swiyu.swiyu_test_wallet.mock.tp2.Tp2TrustStatementRouteSupport.PROTECTED_ISSUANCE_AUTHORIZATION_LATEST_PATH;
+import static ch.admin.bj.swiyu.swiyu_test_wallet.mock.tp2.Tp2TrustStatementRouteSupport.PROTECTED_ISSUANCE_AUTHORIZATION_PATH;
+import static ch.admin.bj.swiyu.swiyu_test_wallet.mock.tp2.Tp2TrustStatementRouteSupport.PROTECTED_VERIFICATION_AUTHORIZATION_LATEST_PATH;
+import static ch.admin.bj.swiyu.swiyu_test_wallet.mock.tp2.Tp2TrustStatementRouteSupport.PROTECTED_VERIFICATION_AUTHORIZATION_PATH;
 import static org.mockserver.model.HttpRequest.request;
 
 public final class Tp2TrustRegistryMockServerConfigurer {
@@ -21,10 +25,7 @@ public final class Tp2TrustRegistryMockServerConfigurer {
     private static final String VERIFICATION_QUERY_PUBLIC_STATEMENT_PATH =
             "/api/v2/verification-query-public-statement";
     private static final String VQPS_SUBMISSION_PATH = "/api/v1/trust/vqps-submissions";
-    private static final String PROTECTED_VERIFICATION_AUTHORIZATION_PATH =
-            "/api/v2/protected-verification-authorization-trust-statement";
-    private static final String PROTECTED_ISSUANCE_AUTHORIZATION_PATH =
-            "/api/v2/protected-issuance-authorization-trust-statement";
+
     private static final String PROTECTED_ISSUANCE_TRUST_LIST_STATEMENT_PATH =
             "/api/v2/protected-issuance-trust-list-statement";
     private static final String PROTECTED_ISSUANCE_TRUST_LIST_PATH = "/api/v2/protected-issuance-trust-list";
@@ -171,6 +172,16 @@ public final class Tp2TrustRegistryMockServerConfigurer {
                     );
                 });
 
+        // IF-007: /latest is non-paginated and must win against the /{jti} route.
+        mockServerClient.when(
+                        request().withMethod("GET").withPath(PROTECTED_VERIFICATION_AUTHORIZATION_LATEST_PATH + "/?"),
+                        Times.unlimited(),
+                        TimeToLive.unlimited(),
+                        1
+                )
+                .respond(httpRequest -> latestProtectedVerificationAuthorizationResponse(
+                        httpRequest, statementFactory, responseFactory));
+
         mockServerClient.when(request().withMethod("GET").withPath(PROTECTED_VERIFICATION_AUTHORIZATION_PATH + "/.+"))
                 .respond(httpRequest -> {
                     final String jti = extractLastPathSegment(httpRequest);
@@ -187,6 +198,29 @@ public final class Tp2TrustRegistryMockServerConfigurer {
                             jti
                     ));
                 });
+    }
+
+    static HttpResponse latestProtectedVerificationAuthorizationResponse(
+            HttpRequest httpRequest, Tp2TrustRegistryStatementFactory statementFactory,
+            Tp2MockServerResponseFactory responseFactory) {
+        final HttpResponse validationError = validateLatestAuthorizationRequest(httpRequest, responseFactory);
+        if (validationError != null) {
+            return validationError;
+        }
+        return responseFactory.jsonResponse(statementFactory.buildProtectedVerificationAuthorizationStatements(
+                requestedSubject(httpRequest)));
+    }
+
+    static HttpResponse validateLatestAuthorizationRequest(HttpRequest httpRequest,
+                                                           Tp2MockServerResponseFactory responseFactory) {
+        final String subject = requestedSubject(httpRequest);
+        if (subject == null || subject.isBlank()) {
+            return responseFactory.badRequestResponse("sub is required");
+        }
+        if (!isValidIntegerParameter(queryParameter(httpRequest, "maxStatementsPerGroup"), 1, 5)) {
+            return responseFactory.badRequestResponse("maxStatementsPerGroup must be an integer from 1 to 5");
+        }
+        return null;
     }
 
     private static void registerProtectedIssuanceAuthorizationRoutes(MockServerClient mockServerClient,
@@ -206,6 +240,26 @@ public final class Tp2TrustRegistryMockServerConfigurer {
                                     ),
                                     httpRequest
                             )
+                    );
+                });
+
+        // The reserved /latest route must win against the existing /{jti} fallback after route restores.
+        mockServerClient.when(
+                        request().withMethod("GET").withPath(PROTECTED_ISSUANCE_AUTHORIZATION_LATEST_PATH + "/?"),
+                        Times.unlimited(),
+                        TimeToLive.unlimited(),
+                        1
+                )
+                .respond(httpRequest -> {
+                    final String subject = requestedSubject(httpRequest);
+                    if (subject == null) {
+                        return responseFactory.badRequestResponse("sub is required");
+                    }
+                    if (!isValidIntegerParameter(queryParameter(httpRequest, "maxStatementsPerGroup"), 1, 5)) {
+                        return responseFactory.badRequestResponse("maxStatementsPerGroup must be an integer from 1 to 5");
+                    }
+                    return responseFactory.jsonResponse(
+                            statementFactory.buildProtectedIssuanceAuthorizationStatements(subject)
                     );
                 });
 
@@ -326,11 +380,16 @@ public final class Tp2TrustRegistryMockServerConfigurer {
     }
 
     private static boolean isValidIntegerParameter(String value, int minimumValue) {
+        return isValidIntegerParameter(value, minimumValue, Integer.MAX_VALUE);
+    }
+
+    private static boolean isValidIntegerParameter(String value, int minimumValue, int maximumValue) {
         if (value == null) {
             return true;
         }
         try {
-            return Integer.parseInt(value) >= minimumValue;
+            final int number = Integer.parseInt(value);
+            return number >= minimumValue && number <= maximumValue;
         } catch (NumberFormatException e) {
             return false;
         }
