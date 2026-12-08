@@ -1,6 +1,12 @@
-name: Publish local Sample Docker Compose result
+name: Publish Sample Docker Compose Results
 
 on:
+  push:
+    branches:
+      - sample-results
+      - feature/EIDOMNI-1639-publish-results
+    paths:
+      - 'sample-results/*.json'
   workflow_dispatch:
     inputs:
       report_json:
@@ -14,7 +20,7 @@ permissions:
 jobs:
   local-sample-result:
     name: Report local execution result
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -27,3 +33,18 @@ jobs:
         env:
           SAMPLE_REPORT_JSON: ${{ inputs.report_json }}
         run: python3 scripts/sample-results.py render-workflow
+
+  committed-sample-results:
+    name: Report results published through Git
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout committed reports
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate and display reports from this push
+        run: python3 scripts/sample-results.py render-push

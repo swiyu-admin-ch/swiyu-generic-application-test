@@ -6,6 +6,7 @@ import datetime
 import json
 import os
 import re
+import subprocess
 import sys
 import urllib.error
 import urllib.request
@@ -163,6 +164,50 @@ def load_report(path):
     return validate(json.loads(Path(path).read_text(encoding="utf-8")))
 
 
+def export_for_git(report_path):
+    report = load_report(report_path)
+    name = Path(report_path).stem
+    check(matches(re.compile(r"[A-Za-z0-9_-]+"), name))
+    directory = Path("sample-results")
+    check(not directory.is_symlink())
+    directory.mkdir(exist_ok=True)
+    # Rebuild both published files from the restricted schema, never copy raw log files.
+    for suffix, content in ((".json", json.dumps(report, indent=2) + "\n"), (".md", render(report))):
+        destination = directory / (name + "-" + report["registry_mode"] + suffix)
+        check(not destination.is_symlink())
+        if destination.exists():
+            check(destination.read_text(encoding="utf-8") == content)
+        else:
+            with destination.open("x", encoding="utf-8") as output:
+                output.write(content)
+        print(f"Ready for Git publication: {destination}")
+
+
+def pushed_reports(event):
+    """Select only committed, sanitized report files added or changed by this push."""
+    before, after = event.get("before"), event.get("after")
+    check(matches(COMMIT, before) and matches(COMMIT, after))
+    if before == "0" * 40:
+        command = ["git", "ls-tree", "-r", "--name-only", after, "--", "sample-results/"]
+    else:
+        command = ["git", "diff", "--name-only", "--diff-filter=ACM", before, after, "--", "sample-results/"]
+    files = subprocess.run(command, check=True, capture_output=True, text=True).stdout.splitlines()
+    pattern = re.compile(r"sample-results/[A-Za-z0-9_-]+\.json")
+    return sorted(path for path in files if pattern.fullmatch(path))
+
+
+def render_pushed_reports(event, summary_path):
+    paths = pushed_reports(event)
+    check(bool(paths))
+    check(all(Path(path).is_file() and not Path(path).is_symlink() for path in paths))
+    reports = [(path, load_report(path)) for path in paths]
+    with open(summary_path, "a", encoding="utf-8") as summary:
+        for path, report in reports:
+            summary.write(f"\n---\n\nReport: `{path}`\n\n")
+            summary.write(render(report))
+    return 0 if all(report["result"] == "PASS" for _, report in reports) else 1
+
+
 def publish(report, dry_run=False):
     validate(report)
     if dry_run:
@@ -200,7 +245,10 @@ def main():
     publication = commands.add_parser("publish")
     publication.add_argument("report")
     publication.add_argument("--dry-run", action="store_true")
+    git_export = commands.add_parser("export-git")
+    git_export.add_argument("report")
     commands.add_parser("render-workflow")
+    commands.add_parser("render-push")
     args = parser.parse_args()
     try:
         if args.command == "create":
@@ -215,15 +263,20 @@ def main():
                 print("Set GH_TOKEN locally (Actions: Read and write).", file=sys.stderr)
                 return 2
             publish(load_report(args.report), args.dry_run)
-        else:
+        elif args.command == "export-git":
+            export_for_git(args.report)
+        elif args.command == "render-workflow":
             report = validate(json.loads(os.environ["SAMPLE_REPORT_JSON"]))
             with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
                 summary.write(render(report))
             return 0 if report["result"] == "PASS" else 1
+        else:
+            event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+            return render_pushed_reports(event, os.environ["GITHUB_STEP_SUMMARY"])
     except urllib.error.HTTPError as error:
         print(f"GitHub publication failed: HTTP {error.code}. Verify Actions write access and that the workflow exists on main.", file=sys.stderr)
         return 1
-    except (ValueError, TypeError, KeyError, OSError):
+    except (ValueError, TypeError, KeyError, OSError, subprocess.CalledProcessError):
         print("Sample report could not be generated, validated or published. No raw diagnostics were sent.", file=sys.stderr)
         return 1
     return 0

@@ -1,0 +1,33 @@
+{
+  "schema_version": 2,
+  "started_at": "2026-12-08T13:10:10Z",
+  "duration_seconds": 47,
+  "registry_mode": "sandbox_tp2",
+  "result": "FAIL",
+  "exit_code": 1,
+  "failure_phase": "wallet-flow",
+  "steps": {
+    "issuer_ready": true,
+    "verifier_ready": true,
+    "status_list_available": true,
+    "credential_issued": false,
+    "verification_success": false,
+    "credential_valid": false,
+    "issuer_identity_trusted": false,
+    "verifier_identity_trusted": false,
+    "vqps_valid": false,
+    "tp2_trust_valid": false
+  },
+  "issuer": {
+    "image_tag": "5.2.0",
+    "image_digest": "sha256:35ba801867e03d5ec560a6b808731a025e638a61f4fc768a052efa1b8d3bb6b1",
+    "sample_commit": "135316c21ab6329019fafec1c603f1e23e4f7412",
+    "sample_blob": "6b7f44de64d87e62673ab382514a2e6d80c25810"
+  },
+  "verifier": {
+    "image_tag": "5.2.0",
+    "image_digest": "sha256:f38ee83ade78adf1d8fb67b9cd29fc54964aa584dbe349902b6da5362d771ac4",
+    "sample_commit": "9af601c6bd1c65183ce273222a3768efa12329f7",
+    "sample_blob": "31bbd0968346a74b2b21431abdced6cd3c3f713a"
+  }
+}

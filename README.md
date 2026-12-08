@@ -182,11 +182,7 @@ The Verifier must report `SUCCESS` and a `VALID` credential status. The live Iss
 preserved between runs to retain the list and the rotated OAuth refresh token. Do not delete this volume or the saved
 Status List ID independently. The bootstrap refresh token is single-use; if the stored token expires, provide a fresh
 one from the API portal. Raw diagnostics are saved only in the private local configuration directory on failure.
-This mode is not enabled in the public scheduled workflow, which continues to run with local fixtures.
-
-The **Docker Compose Sample Smoke Tests** workflow runs one complete Wallet journey daily at 04:00 UTC and on demand.
-It tests only the `:stable` / `:stable` pair, with no image-tag inputs or matrix. The run summary records the sample
-commits, image references, and executed image digests.
+The real registry mode runs locally; GitHub only receives the sanitized result.
 
 ### Local sample journey using the Sandbox registries
 
@@ -207,8 +203,8 @@ The component's shipped `.env` supplies its normal defaults; missing sample conf
 The live Issuer database volume and the private Status List ID are retained for subsequent runs. This preserves the
 Status List indexes and the single-use rotating refresh token. Do not remove either independently. Each separate
 environment file gets its own persisted state, so use a stable path and a dedicated issuer API application per identity.
-If the stored refresh token expires, obtain a new bootstrap token from the API self-service portal. The daily public
-GitHub Actions smoke test continues to run with local fixtures.
+If the stored refresh token expires, obtain a new bootstrap token from the API self-service portal. The fixture-based
+smoke test also remains available locally.
 
 When both Sandbox DIDs have active TP2.0 Identity Trust Statements, run the trusted variant:
 
@@ -235,7 +231,18 @@ Trusted runs additionally report the Identity Trust Statement, vqPS and TP2.0 ev
 The report contains no environment file, private keys, tokens, DIDs, status list identifiers, URLs, or raw diagnostics.
 Raw diagnostics for live failures remain in the private local state directory.
 
-Preview the result or publish it intentionally to GitHub Actions:
+To publish through Git SSH, export only the validated report files into `sample-results/` on the publication branch:
+
+```bash
+python3 scripts/sample-results.py export-git target/sample-results/<run-id>.json
+```
+
+Commit the generated JSON and Markdown files and push them using the normal Git workflow. A push containing reports
+on `sample-results` (or the initial publication feature branch) triggers **Publish Sample Docker Compose Results**.
+It validates and displays only the reports added or changed by that push. No personal access token is needed for
+this Git-based publication. The original local test result determines the workflow status.
+
+Alternatively, preview the result or publish it via the GitHub API:
 
 ```bash
 python3 scripts/sample-results.py publish target/sample-results/<run-id>.json --dry-run
@@ -243,7 +250,7 @@ python3 scripts/sample-results.py publish target/sample-results/<run-id>.json
 ```
 
 Publishing requires a local `GH_TOKEN` authorized for `Actions: Read and write` on this repository and the
-`Publish local Sample Docker Compose result` workflow on `main`. The workflow only validates and displays the report;
+`Publish Sample Docker Compose Results` workflow on `main`. The workflow only validates and displays the report;
 it neither runs the samples nor needs any swiyu secrets or a GitHub Environment. A failed local test is published as a
 failed workflow result. Alternatively, open that workflow in GitHub Actions, select **Run workflow**, and paste the
 sanitized JSON report into `report_json`. No report is published automatically.
