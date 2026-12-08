@@ -35,7 +35,7 @@ class SampleComposeFlowTest {
 
     @Test
     @XrayTest(
-            key = "EIDOMNI-XXX",
+            key = "EIDOMNI-1639",
             summary = "The Wallet collects and presents a Credential using the Compose samples",
             description = """
                     Given the published Issuer and Verifier samples are running.
@@ -86,7 +86,7 @@ class SampleComposeFlowTest {
         final var query = new DcqlQueryDto().credentials(List.of(new DcqlCredentialDto()
                 .id("sample")
                 .format("dc+sd-jwt")
-                .meta(new DcqlCredentialMetaDto().typeValues(null).vctValues(List.of("betaid-sdjw-v2")))
+                .meta(new DcqlCredentialMetaDto().vctValues(List.of("betaid-sdjw-v2")))
                 .claims(List.of(dcqlClaim("family_name")))
                 .requireCryptographicHolderBinding(true)))
                 .credentialSets(null);
