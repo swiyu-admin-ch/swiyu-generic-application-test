@@ -59,6 +59,8 @@ public final class Tp2TrustStatementRouteSupport {
             PROTECTED_ISSUANCE_AUTHORIZATION_PATH + "/latest";
     public static final String PROTECTED_VERIFICATION_AUTHORIZATION_PATH =
             "/api/v2/protected-verification-authorization-trust-statement";
+    static final String PROTECTED_VERIFICATION_AUTHORIZATION_LATEST_PATH =
+            PROTECTED_VERIFICATION_AUTHORIZATION_PATH + "/latest";
     public static final String VERIFICATION_QUERY_PUBLIC_STATEMENT_PATH =
             "/api/v2/verification-query-public-statement";
     public static final String VERIFICATION_QUERY_PUBLIC_STATEMENT_SUBMISSION_PATH =
@@ -245,6 +247,10 @@ public final class Tp2TrustStatementRouteSupport {
                 ClearType.EXPECTATIONS
         );
         mockServerClient.clear(
+                request().withMethod("GET").withPath(PROTECTED_VERIFICATION_AUTHORIZATION_LATEST_PATH + "/?"),
+                ClearType.EXPECTATIONS
+        );
+        mockServerClient.clear(
                 request().withMethod("GET").withPath(VERIFICATION_QUERY_PUBLIC_STATEMENT_PATH + "/?"),
                 ClearType.EXPECTATIONS
         );
@@ -275,11 +281,13 @@ public final class Tp2TrustStatementRouteSupport {
     }
 
     public int protectedVerificationAuthorizationRequests() {
-        return recordedGetRequests(PROTECTED_VERIFICATION_AUTHORIZATION_PATH + "/?");
+        return recordedGetRequests(PROTECTED_VERIFICATION_AUTHORIZATION_PATH + "/?")
+                + recordedGetRequests(PROTECTED_VERIFICATION_AUTHORIZATION_LATEST_PATH + "/?");
     }
 
     public int protectedVerificationAuthorizationRequests(String subject) {
-        return recordedGetRequestsWithQuerySubject(PROTECTED_VERIFICATION_AUTHORIZATION_PATH + "/?", subject);
+        return recordedGetRequestsWithQuerySubject(PROTECTED_VERIFICATION_AUTHORIZATION_PATH + "/?", subject)
+                + recordedGetRequestsWithQuerySubject(PROTECTED_VERIFICATION_AUTHORIZATION_LATEST_PATH + "/?", subject);
     }
 
     public int verificationQueryPublicStatementSubmissions() {
@@ -394,28 +402,39 @@ public final class Tp2TrustStatementRouteSupport {
     private void registerPvaTsRoute(Duration lifetime,
                                     SignatureMutation mutation,
                                     AtomicInteger transientFailures) {
-        mockServerClient.when(
-                        request().withMethod("GET").withPath(PROTECTED_VERIFICATION_AUTHORIZATION_PATH + "/?"),
-                        Times.unlimited(),
-                        TimeToLive.unlimited(),
-                        100
-                )
-                .respond(httpRequest -> {
-                    if (shouldFailOnce(transientFailures)) {
-                        return response()
-                                .withStatusCode(503)
-                                .withHeader("Content-Type", "application/json")
-                                .withBody("{\"error\":\"temporary pvaTS fetch failure\"}");
-                    }
+        for (String path : List.of(PROTECTED_VERIFICATION_AUTHORIZATION_PATH, PROTECTED_VERIFICATION_AUTHORIZATION_LATEST_PATH)) {
+            final boolean latest = PROTECTED_VERIFICATION_AUTHORIZATION_LATEST_PATH.equals(path);
+            mockServerClient.when(
+                            request().withMethod("GET").withPath(path + "/?"),
+                            Times.unlimited(),
+                            TimeToLive.unlimited(),
+                            100
+                    )
+                    .respond(httpRequest -> {
+                        final String subject = httpRequest.getFirstQueryStringParameter("sub");
+                        if (latest) {
+                            final var validationError = Tp2TrustRegistryMockServerConfigurer
+                                    .validateLatestAuthorizationRequest(httpRequest, responseFactory);
+                            if (validationError != null) {
+                                return validationError;
+                            }
+                        }
+                        if (shouldFailOnce(transientFailures)) {
+                            return response()
+                                    .withStatusCode(503)
+                                    .withHeader("Content-Type", "application/json")
+                                    .withBody("{\"error\":\"temporary pvaTS fetch failure\"}");
+                        }
 
-                    String subject = httpRequest.getFirstQueryStringParameter("sub");
-                    String jwt = statementFactory.buildProtectedVerificationAuthorizationStatement(
-                            subject,
-                            UUID.randomUUID().toString(),
-                            lifetime
-                    );
-                    return responseFactory.jsonResponse(pagedContent(mutateJwt(jwt, mutation)));
-                });
+                        String jwt = statementFactory.buildProtectedVerificationAuthorizationStatement(
+                                subject,
+                                UUID.randomUUID().toString(),
+                                lifetime
+                        );
+                        final String statement = mutateJwt(jwt, mutation);
+                        return responseFactory.jsonResponse(latest ? List.of(statement) : pagedContent(statement));
+                    });
+        }
     }
 
     private void registerVqPsRoute(Duration lifetime, AtomicInteger transientFailures) {
