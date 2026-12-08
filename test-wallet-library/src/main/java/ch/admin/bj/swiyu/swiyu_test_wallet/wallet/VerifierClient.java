@@ -10,6 +10,7 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.util.JwtSupport;
 import ch.admin.bj.swiyu.swiyu_test_wallet.verifier.VerificationRequestObject;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.JWESupport;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.WalletJwe;
+import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.TrustedWalletSigner;
 import com.google.gson.Gson;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -48,12 +49,15 @@ final class VerifierClient {
     }
 
     VerificationRequestObject getVerificationDetails(String verificationDeeplink) {
-        var query = URI.create(verificationDeeplink).getQuery();
-        String[] pairs = query.split("&");
+        final var parameters = PathSupport.splitQuery(URI.create(verificationDeeplink));
+        final String requestUri = parameters.get("request_uri");
+        if (requestUri == null || requestUri.isBlank()) {
+            throw new IllegalArgumentException("A request_uri is required for online Swiss verification");
+        }
 
         var verificationUrl =
                 wallet.getVerifierContext().getContextualizedUri(
-                        PathSupport.toUri(pairs[1].split("=")[1])
+                        PathSupport.toUri(requestUri)
                 );
 
         ResponseEntity<String> response = wallet.getRestClient().get()
@@ -85,6 +89,50 @@ final class VerifierClient {
             throw new IllegalStateException("Failed to parse unsigned request object", e);
         }
     }
+    /** Normal Swiss online requests are signed and their identity is established independently of the key in the JWT. */
+    VerifiedVerificationRequest getVerifiedVerificationRequest(String deeplink, TrustedWalletSigner signer) {
+        if (!(getVerificationDetails(deeplink) instanceof VerificationRequestObject.Signed document)) {
+            throw new IllegalStateException("Swiss online verification requires a signed Request Object");
+        }
+        final var signed = signer.verify(document.jwt(), "oauth-authz-req+jwt", "swiss-profile-verification:1.0.0");
+        final var payload = objectMapper.readTree(signed.getPayload().toString());
+        final var outerClientId = PathSupport.splitQuery(URI.create(deeplink)).get("client_id");
+        validateClientIdentifier(payload.path("client_id").asString(), outerClientId, signer);
+        if (!hasExpectedAudience(payload.path("aud"))) {
+            throw new IllegalStateException("Unexpected Request Object audience");
+        }
+        validateSwissRequestParameters(payload);
+        final RequestObject request = objectMapper.treeToValue(payload, RequestObject.class);
+        return new VerifiedVerificationRequest(request, payload.path("dcql_query"));
+    }
+
+    private static void validateClientIdentifier(String clientId, String outerClientId, TrustedWalletSigner signer) {
+        if (!clientId.equals(outerClientId)
+                || !(clientId.equals("decentralized_identifier:" + signer.did()) || clientId.equals(signer.did()))) {
+            throw new IllegalStateException("Request Object client identifier does not match the trusted verifier");
+        }
+    }
+
+    private static boolean hasExpectedAudience(JsonNode audience) {
+        final String expected = "https://self-issued.me/v2";
+        if (audience.isArray()) {
+            return audience.size() == 1 && expected.equals(audience.get(0).asString());
+        }
+        return expected.equals(audience.asString());
+    }
+
+    private static void validateSwissRequestParameters(JsonNode payload) {
+        final var metadata = payload.path("client_metadata");
+        if (!"vp_token".equals(payload.path("response_type").asString())
+                || !"direct_post.jwt".equals(payload.path("response_mode").asString())
+                || payload.path("nonce").asString().isBlank()
+                || payload.path("response_uri").asString().isBlank()
+                || metadata.path("jwks").path("keys").isEmpty()
+                || metadata.path("encrypted_response_enc_values_supported").isEmpty()) {
+            throw new IllegalStateException("Request Object is missing required Swiss verification parameters");
+        }
+    }
+
     private RequestObject readSignedRequestObject(String jwt) {
         try {
             final String[] parts = JwtSupport.parts(jwt);
@@ -133,6 +181,20 @@ final class VerifierClient {
         }
 
         return postVerificationResponse(requestObject, formData);
+    }
+
+    /** The normal verified Swiss request path always uses the advertised encrypted response mode. */
+    ResponseEntity<String> respondToVerifiedRequest(VerifiedVerificationRequest verified, String presentation) {
+        final var query = verified.dcqlQuery().path("credentials");
+        if (query.size() != 1 || query.get(0).path("id").asString().isBlank()) {
+            throw new IllegalStateException("A single direct DCQL credential query is required");
+        }
+        final var request = verified.request();
+        final Map<String, Object> vpToken = Map.of(query.get(0).path("id").asString(), List.of(presentation));
+        final MultiValueMap<String, Object> formData = new LinkedMultiValueMap<>();
+        formData.add("response", WalletJwe.encryptForVerifier(
+                serializeAuthorizationResponse(request, vpToken), request.getClientMetadata()));
+        return postVerificationResponse(request, formData);
     }
 
     /**
@@ -281,17 +343,19 @@ final class VerifierClient {
 
     private String buildEncryptedResponse(final RequestObject requestObject, final Map<String, Object> payload) {
         try {
-            final Map<String, Object> responsePayload = new LinkedHashMap<>();
-            responsePayload.put(VP_TOKEN, payload);
-            if (requestObject.getState() != null) {
-                responsePayload.put(STATE, requestObject.getState());
-            }
-            final String vpTokenPayload =
-                    new ObjectMapper().writeValueAsString(responsePayload);
-            return encryptVerificationResponsePayload(requestObject, vpTokenPayload);
+            return encryptVerificationResponsePayload(requestObject, serializeAuthorizationResponse(requestObject, payload));
         } catch (JacksonException | WalletEncryptionException e) {
             throw new WalletEncryptionException("Failed to build encrypted VP token response (JWE creation failed)", e);
         }
+    }
+
+    private String serializeAuthorizationResponse(RequestObject requestObject, Map<String, Object> payload) {
+        final Map<String, Object> responsePayload = new LinkedHashMap<>();
+        responsePayload.put(VP_TOKEN, payload);
+        if (requestObject.getState() != null) {
+            responsePayload.put(STATE, requestObject.getState());
+        }
+        return objectMapper.writeValueAsString(responsePayload);
     }
 
     // The protocol boundary wraps metadata and cryptographic failures with its stable diagnostic exception.

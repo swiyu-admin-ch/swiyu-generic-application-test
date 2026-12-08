@@ -24,12 +24,12 @@
         <testcontainers.version>1.21.4</testcontainers.version>
         <jackson-databind-nullable.version>0.2.13</jackson-databind-nullable.version>
         <java-json-canonicalization.version>1.1</java-json-canonicalization.version>
-        <didtoolbox.version>2.3.0</didtoolbox.version>
+        <didtoolbox.version>2.3.1</didtoolbox.version>
         <bouncycastle.version>1.87</bouncycastle.version>
-        <mockserver.version>9.4.0</mockserver.version>
+        <mockserver.version>9.4.1</mockserver.version>
         <postgresql.version>42.7.15</postgresql.version>
         <xray-junit.version>1.1.0</xray-junit.version>
-        <generic-java-lib.version>3.4.0</generic-java-lib.version>
+        <generic-java-lib.version>3.5.0</generic-java-lib.version>
         <pact.version>4.7.7</pact.version>
         <!-- Plugin Versions -->
         <openapi-generator-maven-plugin.version>7.28.0</openapi-generator-maven-plugin.version>

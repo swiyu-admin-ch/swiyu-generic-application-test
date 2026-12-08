@@ -1,5 +1,12 @@
 package ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto;
 
+import ch.admin.bj.swiyu.gen.verifier.model.JWKSet;
+import ch.admin.bj.swiyu.gen.verifier.model.JsonWebKey;
+import ch.admin.bj.swiyu.gen.verifier.model.OpenidClientMetadataDto;
+import java.util.List;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
 import ch.admin.bj.swiyu.jweutil.JweDecryptionLimits;
 import ch.admin.bj.swiyu.jweutil.JweUtil;
 import com.nimbusds.jose.JOSEException;
@@ -62,5 +69,32 @@ class WalletJweTest {
     void encrypt_whenTwoEncryptionsOfTheSamePayload_thenTheCiphertextsDiffer() {
         assertThat(WalletJwe.encrypt(PAYLOAD, verifierKey.toPublicJWK()))
                 .isNotEqualTo(WalletJwe.encrypt(PAYLOAD, verifierKey.toPublicJWK()));
+    }
+    @ParameterizedTest
+    @ValueSource(strings = {"A256GCM", "A128GCM"})
+    void encryptForVerifier_whenMetadataContainsSeveralKeys_thenUsesCompatibleRecipientAndAdvertisedAlgorithm(
+            String enc) throws Exception {
+        final var signingKey = new ECKeyGenerator(Curve.P_256).keyID("signing").generate();
+        final var metadata = new OpenidClientMetadataDto()
+                .jwks(new JWKSet().keys(List.of(metadataKey(signingKey, "ES256", "sig"),
+                        metadataKey(verifierKey, "ECDH-ES", "enc"))))
+                .encryptedResponseEncValuesSupported(List.of(enc));
+
+        final var jwe = JWEObject.parse(WalletJwe.encryptForVerifier(PAYLOAD, metadata));
+
+        assertThat(jwe.getHeader().getAlgorithm().getName())
+                .isEqualTo("ECDH-ES");
+        assertThat(jwe.getHeader().getKeyID())
+                .isEqualTo(verifierKey.getKeyID());
+        assertThat(jwe.getHeader().getEncryptionMethod().getName())
+                .isEqualTo(enc);
+        jwe.decrypt(new ECDHDecrypter(verifierKey));
+        assertThat(jwe.getPayload().toString())
+                .isEqualTo(PAYLOAD);
+    }
+
+    private static JsonWebKey metadataKey(ECKey key, String alg, String use) {
+        return new JsonWebKey().kty("EC").crv("P-256").kid(key.getKeyID()).alg(alg).use(use)
+                .x(key.getX().toString()).y(key.getY().toString());
     }
 }
