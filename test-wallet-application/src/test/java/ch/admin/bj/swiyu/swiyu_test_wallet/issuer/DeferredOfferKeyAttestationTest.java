@@ -30,6 +30,7 @@ import java.util.stream.Stream;
 
 import static ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT;
 import static ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialConfigurationFixtures.UNIVERSITY_EXAMPLE_ANY_KEY_ATTESTATION_REQUIRED_SD_JWT;
+import static ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialConfigurationFixtures.UNIVERSITY_EXAMPLE_HIGH_KEY_ATTESTATION_REQUIRED_SD_JWT;
 import static ch.admin.bj.swiyu.swiyu_test_wallet.util.PathSupport.toUri;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -43,11 +44,13 @@ class DeferredOfferKeyAttestationTest extends BaseTest {
     private static Stream<Arguments> credentialConfigurations() {
         return Stream.of(
                 Arguments.of(BOUND_EXAMPLE_SD_JWT, Optional.empty()),
-                Arguments.of(UNIVERSITY_EXAMPLE_ANY_KEY_ATTESTATION_REQUIRED_SD_JWT, Optional.of(KeyAttestation.LEVEL_HIGH))
+                Arguments.of(UNIVERSITY_EXAMPLE_ANY_KEY_ATTESTATION_REQUIRED_SD_JWT, Optional.of(KeyAttestation.LEVEL_HIGH)),
+                Arguments.of(UNIVERSITY_EXAMPLE_ANY_KEY_ATTESTATION_REQUIRED_SD_JWT, Optional.of(KeyAttestation.LEVEL_ENHANCED_BASIC)),
+                Arguments.of(UNIVERSITY_EXAMPLE_HIGH_KEY_ATTESTATION_REQUIRED_SD_JWT, Optional.of(KeyAttestation.LEVEL_HIGH))
         );
     }
 
-    @ParameterizedTest(name = "[{index}] deferred offer for {0}")
+    @ParameterizedTest(name = "[{index}] deferred offer for {0}, key storage {1}")
     @MethodSource("credentialConfigurations")
     @XrayTest(
             key = "EIDOMNI-1615",
@@ -64,6 +67,10 @@ class DeferredOfferKeyAttestationTest extends BaseTest {
             final String credentialConfigurationId, final Optional<String> keyStorage) {
         // Given
         final CredentialWithDeeplinkResponse offer = issuerManager.createDeferredCredentialOffer(credentialConfigurationId);
+        final CredentialInfoResponse initialOfferInfo = issuerManager.getCredentialOfferById(offer.getManagementId(), offer.getOfferId());
+        assertThat(initialOfferInfo.getKeyAttestations())
+                .as("Attestations before the Wallet provides any proof")
+                .isNullOrEmpty();
         final WalletBatchEntry entry = wallet.receiveOfferAndCollectToken(toUri(offer.getOfferDeeplink()), 1);
         entry.setCNonce(wallet.collectCNonce(entry));
         final ECKey holderPublicKey = entry.getHolderPublicKeys().getFirst();
