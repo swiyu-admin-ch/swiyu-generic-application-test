@@ -1,0 +1,126 @@
+package ch.admin.bj.swiyu.swiyu_test_wallet.issuer;
+
+import app.getxray.xray.junit.customjunitxml.annotations.XrayTest;
+import ch.admin.bj.swiyu.gen.issuer.model.CreateCredentialOfferRequest;
+import ch.admin.bj.swiyu.gen.issuer.model.CredentialOfferMetadataDto;
+import ch.admin.bj.swiyu.gen.issuer.model.CredentialStatusType;
+import ch.admin.bj.swiyu.swiyu_test_wallet.BaseTest;
+import ch.admin.bj.swiyu.swiyu_test_wallet.CompleteEnvironmentTestConfiguration;
+import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialConfigurationFixtures;
+import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialSubjectFixtures;
+import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.credential_response.CredentialResponseAssert;
+import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
+import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.sdjwt.SdJwtBatchAssert;
+import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.UseWallet;
+import com.nimbusds.jwt.SignedJWT;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+
+import java.text.ParseException;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.Date;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
+
+import static ch.admin.bj.swiyu.swiyu_test_wallet.util.PathSupport.toUri;
+import static org.assertj.core.api.Assertions.assertThat;
+
+@SpringBootTest
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@Import(CompleteEnvironmentTestConfiguration.class)
+@UseWallet(dpop = true, encryption = true)
+class DeferredCredentialValidityTest extends BaseTest {
+
+    private static Stream<Arguments> initialValidityDates() {
+        final Instant todayUtc = Instant.now().truncatedTo(ChronoUnit.DAYS);
+        return Stream.of(
+                Arguments.of(null, null),
+                Arguments.of(todayUtc.minus(10, ChronoUnit.DAYS), todayUtc.plus(30, ChronoUnit.DAYS)));
+    }
+
+    @ParameterizedTest(name = "EIDOMNI-1613 — initial validity from {0} to {1}")
+    @MethodSource("initialValidityDates")
+    @XrayTest(
+            key = "EIDOMNI-1613",
+            summary = "Credential Issuer applies validity dates updated when a deferred offer becomes READY",
+            description = """
+                    Given a Wallet holding a deferred transaction for an offer created with or without validity dates.
+                    When the Business Issuer updates both validity dates and the credential subject data in the same PATCH.
+                    Then the offer becomes READY and every SD-JWT VC collected by the Wallet has nbf and exp derived
+                    from the PATCH dates using UTC day rounding, along with the updated subject data.
+                    Spec: EIDOMNI-1613 (Issuer Management API), OID4VCI 1.0 §8.3 and §9.2,
+                    Swiss issuance profile §9, RFC 7519 §4.1.4 and §4.1.5.
+                    """)
+    @Tag(ReportingTags.HAPPY_PATH)
+    @Tag(ReportingTags.UCI_C3_UPDATE_THE_STATUS_OF_AN_OFFER_OR_VC)
+    @Tag(ReportingTags.UCI_I1_ISSUING_VERIFIABLE_CREDENTIALS)
+    @Tag(ReportingTags.UCI_I1B_CREATE_DEFERRED_VERIFIABLE_CREDENTIALS)
+    void deferredCredential_whenValidityDatesArePatched_thenWalletReceivesUpdatedValidity(
+            final Instant initialValidFrom, final Instant initialValidUntil) throws ParseException, InterruptedException {
+        // Given
+        final Instant todayUtc = Instant.now().truncatedTo(ChronoUnit.DAYS);
+        final Instant updatedValidFrom = todayUtc.minus(2, ChronoUnit.DAYS).plus(10, ChronoUnit.HOURS);
+        final Instant updatedValidUntil = todayUtc.plus(7, ChronoUnit.DAYS).plus(15, ChronoUnit.HOURS);
+        final var initialClaims = CredentialSubjectFixtures.mandatoryClaimsEmployeeProfile();
+        final var updatedClaims = CredentialSubjectFixtures.mandatoryClaimsEmployeeProfile();
+        updatedClaims.put(CredentialSubjectFixtures.TEXT_MANDATORY_CLAIM_KEY, "Updated employee name");
+
+        final var request = new CreateCredentialOfferRequest()
+                .metadataCredentialSupportedId(List.of(CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT))
+                .credentialMetadata(new CredentialOfferMetadataDto().deferred(true))
+                .credentialSubjectData(initialClaims)
+                .statusLists(List.of(getCurrentStatusList().getStatusRegistryUrl()))
+                .credentialValidFrom(initialValidFrom)
+                .credentialValidUntil(initialValidUntil);
+        final var offer = issuerManager.createCredential(request);
+        final var entry = wallet.collectTransactionIdFromDeferredOffer(toUri(offer.getOfferDeeplink()));
+        final var deferredResponse = entry.getCredentialResponse();
+        CredentialResponseAssert.assertThat(deferredResponse)
+                .hasCode(202)
+                .hasInterval();
+        assertThat(entry.getTransactionId())
+                .isNotNull();
+        issuerManager.verifyStatus(offer.getManagementId(), CredentialStatusType.DEFERRED);
+
+        // When
+        final var update = issuerManager.updateCredentialForDeferredFlowV2(offer.getManagementId(), Map.of(
+                "deferred_offer_ready", true,
+                "credential_subject_data", updatedClaims,
+                "credential_valid_from", updatedValidFrom.toString(),
+                "credential_valid_until", updatedValidUntil.toString()));
+
+        // Then
+        assertThat(update.getStatus())
+                .isEqualTo(CredentialStatusType.READY);
+        TimeUnit.SECONDS.sleep(deferredResponse.getBody().get("interval").getAsLong());
+        CredentialResponseAssert.assertThat(wallet.getCredentialFromTransactionId(entry))
+                .hasCode(200);
+        issuerManager.verifyStatus(offer.getManagementId(), CredentialStatusType.ISSUED);
+
+        final var credentials = entry.getIssuedCredentials();
+        SdJwtBatchAssert.assertThat(credentials)
+                .hasBatchSize(CredentialConfigurationFixtures.BATCH_SIZE)
+                .allHaveExactlyInAnyOrderDisclosures(updatedClaims);
+        final Instant expectedNotBefore = updatedValidFrom.truncatedTo(ChronoUnit.DAYS);
+        final Instant expectedExpiration = updatedValidUntil.truncatedTo(ChronoUnit.DAYS)
+                .plus(1, ChronoUnit.DAYS)
+                .minusSeconds(1);
+        for (final String sdJwt : credentials) {
+            final var claims = SignedJWT.parse(sdJwt.split("~", 2)[0]).getJWTClaimsSet();
+            assertThat(claims.getNotBeforeTime())
+                    .as("nbf in the issued SD-JWT VC")
+                    .isEqualTo(Date.from(expectedNotBefore));
+            assertThat(claims.getExpirationTime())
+                    .as("exp in the issued SD-JWT VC")
+                    .isEqualTo(Date.from(expectedExpiration));
+        }
+    }
+}

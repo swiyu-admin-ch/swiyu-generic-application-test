@@ -199,6 +199,18 @@ public class BusinessIssuer {
     public UpdateStatusResponse updateCredentialForDeferredFlowRequestCreation(UUID id, Map<String, Object> body) {
         return credentialApi.updateCredentialForDeferredFlow(id, JsonConverter.toJsonString(body));
     }
+
+    public UpdateStatusResponse updateCredentialForDeferredFlowV2(UUID id, Map<String, Object> body) {
+        final var client = credentialApi.getApiClient();
+        return client.getRestClient().patch()
+                .uri(client.getBasePath() + "/management/api/credentials/v2/{id}", id)
+                .contentType(MediaType.APPLICATION_JSON)
+                .accept(MediaType.APPLICATION_JSON)
+                .body(JsonConverter.toJsonString(body))
+                .retrieve()
+                .body(UpdateStatusResponse.class);
+    }
+
     public Map<String, Object> health() {
         return (Map<String, Object>) actuatorApi.health();
     }
