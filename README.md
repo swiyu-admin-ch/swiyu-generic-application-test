@@ -182,7 +182,7 @@ The Verifier must report `SUCCESS` and a `VALID` credential status. The live Iss
 preserved between runs to retain the list and the rotated OAuth refresh token. Do not delete this volume or the saved
 Status List ID independently. The bootstrap refresh token is single-use; if the stored token expires, provide a fresh
 one from the API portal. Raw diagnostics are saved only in the private local configuration directory on failure.
-The real registry mode runs locally; GitHub only receives the sanitized result.
+The real registry mode runs locally. Results can be imported into Jira/Xray using the local JUnit XML report.
 
 ### Local sample journey using the Sandbox registries
 
@@ -219,41 +219,22 @@ can thus be reused. The Wallet validates the signed metadata and Request Object,
 their status lists, and the real vqPS. The Verifier must return `SUCCESS`, `VALID`, and trust method
 `TRUST_PROTOCOL_2_0` with `isTrusted=true` without an accepted Issuer DID allowlist.
 
-The default trusted run does not replace the Issuer's registry host allowlist. For a diagnostic run only, add
-`--sandbox-hosts` to explicitly configure the three Sandbox registry hosts. The report labels this override separately
-from the unmodified sample result.
+The Sandbox runs use the registry host allowlists supplied by the Issuer and Verifier samples. They do not add or
+replace accepted registry hosts. A missing host in the selected sample or image is a test failure, not patched by the runner.
 
-### Publish a local test result
+### Import sample results into Jira/Xray
 
-Each paired run produces a restricted JSON report and a readable Markdown report under `target/sample-results/`,
-including the selected image tags, executed digests, sample revisions, duration, completed milestones, and exit status.
-Trusted runs additionally report the Identity Trust Statement, vqPS and TP2.0 evaluation milestones.
-The report contains no environment file, private keys, tokens, DIDs, status list identifiers, URLs, or raw diagnostics.
-Raw diagnostics for live failures remain in the private local state directory.
+Every paired run produces a local JUnit XML report at `target/sample-reports/<run-id>/TEST-junit-jupiter.xml`.
+The runner prints the exact report path at the end of the execution. Like the standard and HSM E2E reports, the XML
+uses the JUnit testcase identity and Xray metadata of `SampleComposeFlowTest`. It represents the entire sample journey
+as one test, including failures before Maven starts or during Compose cleanup. Separate runs keep separate reports.
 
-To publish through Git SSH, export only the validated report files into `sample-results/` on the publication branch:
+Import this XML as a JUnit execution result in Jira/Xray. The report includes the mode, image tags, executed image
+digests, sample revisions, duration, and completed milestones, including TP2.0 in trusted mode. It excludes credentials,
+DIDs, status list identifiers, private configuration, JVM properties and raw diagnostics. For real registry runs, use
+this sanitized report rather than the raw Maven report in `test-wallet-application/target/`.
 
-```bash
-python3 scripts/sample-results.py export-git target/sample-results/<run-id>.json
-```
-
-Commit the generated JSON and Markdown files and push them using the normal Git workflow. A push containing reports
-on `sample-results` (or the initial publication feature branch) triggers **Publish Sample Docker Compose Results**.
-It validates and displays only the reports added or changed by that push. No personal access token is needed for
-this Git-based publication. The original local test result determines the workflow status.
-
-Alternatively, preview the result or publish it via the GitHub API:
-
-```bash
-python3 scripts/sample-results.py publish target/sample-results/<run-id>.json --dry-run
-python3 scripts/sample-results.py publish target/sample-results/<run-id>.json
-```
-
-Publishing requires a local `GH_TOKEN` authorized for `Actions: Read and write` on this repository and the
-`Publish Sample Docker Compose Results` workflow on `main`. The workflow only validates and displays the report;
-it neither runs the samples nor needs any swiyu secrets or a GitHub Environment. A failed local test is published as a
-failed workflow result. Alternatively, open that workflow in GitHub Actions, select **Run workflow**, and paste the
-sanitized JSON report into `report_json`. No report is published automatically.
+The report directory is Git-ignored. No GitHub workflow, Git commit, or publishing token is needed.
 
 ## Project Structure
 

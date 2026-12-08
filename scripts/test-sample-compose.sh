@@ -21,7 +21,6 @@ phase=preflight
 compose_started=false
 live=${SAMPLE_LIVE_REGISTRIES:-false}
 trusted=${SAMPLE_TRUSTED_REGISTRIES:-false}
-sandbox_host_override=${SAMPLE_SANDBOX_HOST_OVERRIDE:-false}
 live_lock_acquired=false
 
 fail() {
@@ -31,8 +30,6 @@ fail() {
 
 [[ $live == true || $live == false ]] || fail 'Invalid registry mode'
 [[ $trusted == true || $trusted == false ]] || fail 'Invalid trusted mode'
-[[ $sandbox_host_override == true || $sandbox_host_override == false ]] || fail 'Invalid Sandbox host override'
-if "$sandbox_host_override" && ! "$trusted"; then fail 'The Sandbox host override is only for trusted diagnostic runs'; fi
 if "$trusted" && ! "$live"; then fail 'TP2.0 requires real Sandbox registries'; fi
 if "$live" && [[ $component != pair ]]; then fail 'Real registries require the paired Wallet journey'; fi
 issuer_tag=${ISSUER_IMAGE_TAG:-stable}
@@ -199,9 +196,6 @@ if "$live"; then
             printf '%s\n' "$verifier_hash" > "$live_state_dir/verifier-identity.sha"
         fi
         printf '[Sample flow] Using real Sandbox DID, Status and TP2.0 Trust registries\n'
-        if "$sandbox_host_override"; then
-            printf '[Sample flow] Diagnostic: explicit Sandbox registry allowlist for the Issuer\n'
-        fi
     else
         printf '[Sample flow] Using real Sandbox DID and Status registries (TP2.0 onboarding not required)\n'
     fi
@@ -304,13 +298,6 @@ EOF
             cat >> "$override" <<'EOF'
       SWIYU_TRUST_REGISTRY_API_URL: https://trust-reg.trust-infra.swiyu-int.admin.ch
 EOF
-            if "$sandbox_host_override" && [[ $sample_component == issuer ]]; then
-                cat >> "$override" <<'EOF'
-      APPLICATION_ACCEPTED_REGISTRY_HOSTS_0: trust-reg.trust-infra.swiyu-int.admin.ch
-      APPLICATION_ACCEPTED_REGISTRY_HOSTS_1: status-reg.trust-infra.swiyu-int.admin.ch
-      APPLICATION_ACCEPTED_REGISTRY_HOSTS_2: identifier-reg.trust-infra.swiyu-int.admin.ch
-EOF
-            fi
         else
             cat >> "$override" <<'EOF'
       SWIYU_TRUST_REGISTRY_API_URL: ""
@@ -318,8 +305,6 @@ EOF
         fi
         if [[ $sample_component == verifier ]]; then
             cat >> "$override" <<'EOF'
-      APPLICATION_ACCEPTED_REGISTRY_HOSTS_0: identifier-reg.trust-infra.swiyu-int.admin.ch
-      APPLICATION_ACCEPTED_REGISTRY_HOSTS_1: status-reg.trust-infra.swiyu-int.admin.ch
       ADDITIONAL_AUDIT_INFORMATION_CREDENTIAL_EVALUATION_ENABLED: "true"
 EOF
             if "$trusted"; then
