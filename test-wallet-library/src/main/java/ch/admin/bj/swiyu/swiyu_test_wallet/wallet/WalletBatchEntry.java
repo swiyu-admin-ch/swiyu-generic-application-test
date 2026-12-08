@@ -7,11 +7,15 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.credential.HeldCredential;
 import com.nimbusds.jose.jwk.Curve;
 import com.nimbusds.jose.jwk.ECKey;
 import com.nimbusds.jose.jwk.KeyUse;
+import com.nimbusds.jose.jwk.JWK;
+import com.nimbusds.jwt.SignedJWT;
+import com.nimbusds.jose.util.JSONObjectUtils;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 
 import java.security.KeyPair;
+import java.text.ParseException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -25,7 +29,10 @@ public class WalletBatchEntry extends WalletEntry {
     private final List<KeyPair> holderKeyPairs = new ArrayList<>();
     private final List<ECKey> holderPublicKeys = new ArrayList<>();
     private final List<JwtProof> proofs = new ArrayList<>();
-    private final List<String> issuedCredentials = new ArrayList<>();
+    private final List<StoredCredential> issuedCredentials = new ArrayList<>();
+
+    // A collected credential retains its own holder binding even after a new proof batch is generated.
+    private record StoredCredential(String sdJwt, KeyPair holderKey, ECKey holderPublicKey) { }
 
     public WalletBatchEntry(Wallet wallet) {
         super(wallet);
@@ -33,7 +40,11 @@ public class WalletBatchEntry extends WalletEntry {
 
     /** The credential at {@code index} with the holder key it is bound to. */
     public HeldCredential heldCredential(final int index) {
-        return new HeldCredential(issuedCredentials.get(index), holderKeyPairs.get(index), holderPublicKeys.get(index));
+        final var stored = issuedCredentials.get(index);
+        if (stored.holderKey() == null || stored.holderPublicKey() == null) {
+            throw new IllegalStateException("No supported holder key is stored for credential at index " + index);
+        }
+        return new HeldCredential(stored.sdJwt(), stored.holderKey(), stored.holderPublicKey());
     }
 
     /** Every credential this issuance produced, each with its holder key. */
@@ -65,8 +76,8 @@ public class WalletBatchEntry extends WalletEntry {
         return claims == null ? List.of() : claims;
     }
     public void generateHolderKeys() {
-        final int count = getIssuerMetadata().getBatchCredentialIssuance().getBatchSize();
-        generateHolderKeys(count);
+        final var batch = getIssuerMetadata().getBatchCredentialIssuance();
+        generateHolderKeys(batch == null || batch.getBatchSize() == null ? 1 : batch.getBatchSize());
     }
 
     // Each holder needs an independent key and a builder bound to that key.
@@ -144,15 +155,73 @@ public class WalletBatchEntry extends WalletEntry {
 
     /** Puts {@code credential} in place of the one at {@code index}, to present something other than what was issued. */
     public void replaceIssuedCredential(final int index, final String credential) {
-        issuedCredentials.set(index, credential);
+        final var original = issuedCredentials.get(index);
+        issuedCredentials.set(index, new StoredCredential(credential, original.holderKey(), original.holderPublicKey()));
     }
 
     public void clearIssuedCredentials() {
         issuedCredentials.clear();
     }
 
+    /**
+     * Stores the actual credential and associates the key identified by its confirmation claim,
+     * rather than assuming that credentials arrive in proof order.
+     * Unknown or deliberately supplied artifacts remain available as raw credentials.
+     */
     public void addIssuedCredential(String jwt) {
-        issuedCredentials.add(jwt);
+        issuedCredentials.add(credentialWithBinding(jwt));
+    }
+
+    /** Normal collection can verify the issued artifact with a separately established fixture signing key. */
+    void storeReceivedCredential(String jwt) {
+        final var stored = credentialWithBinding(jwt);
+        final var signer = wallet.getTrustedCredentialSigner();
+        if (signer != null) {
+            final var signed = signer.verifySignature(jwt.split("~", 2)[0], "dc+sd-jwt", "swiss-profile-vc:1.0.0");
+            if (getCredentialConfigurationSupported() == null) {
+                setCredentialConfigurationSupported();
+            }
+            final var configuration = getCredentialConfigurationSupported();
+            if (stored.holderKey() == null || !configuration.has("vct")
+                    || !configuration.get("vct").getAsString().equals(signed.getPayload().toJSONObject().get("vct"))) {
+                throw new IllegalStateException("Received credential does not match the selected VCT and holder key");
+            }
+        }
+        issuedCredentials.add(stored);
+    }
+
+    private StoredCredential credentialWithBinding(String jwt) {
+        final int holderIndex = matchingHolderIndex(readHolderPublicKey(jwt));
+        return holderIndex < 0
+                ? new StoredCredential(jwt, null, null)
+                : new StoredCredential(jwt, holderKeyPairs.get(holderIndex), holderPublicKeys.get(holderIndex));
+    }
+
+    private int matchingHolderIndex(ECKey boundKey) {
+        if (boundKey != null) {
+            for (int i = 0; i < holderPublicKeys.size(); i++) {
+                final var candidate = holderPublicKeys.get(i);
+                if (boundKey.getCurve().equals(candidate.getCurve())
+                        && boundKey.getX().equals(candidate.getX()) && boundKey.getY().equals(candidate.getY())) {
+                    return i;
+                }
+            }
+        }
+        return -1;
+    }
+
+    private ECKey readHolderPublicKey(String sdJwt) {
+        try {
+            final var claims = SignedJWT.parse(sdJwt.split("~", 2)[0]).getJWTClaimsSet();
+            final var confirmation = claims.getJSONObjectClaim("cnf");
+            if (confirmation != null && confirmation.containsKey("jwk")
+                    && JWK.parse(JSONObjectUtils.getJSONObject(confirmation, "jwk")) instanceof ECKey key) {
+                return key.toPublicJWK();
+            }
+        } catch (ParseException | IllegalArgumentException e) {
+            log.debug("Credential does not contain a supported holder public key");
+        }
+        return null;
     }
 
     public String getVerifiableCredential(final int index) {
@@ -160,11 +229,11 @@ public class WalletBatchEntry extends WalletEntry {
             throw new IndexOutOfBoundsException("index out of bounds for verifiable credential " + index);
         }
 
-        return issuedCredentials.get(index);
+        return issuedCredentials.get(index).sdJwt();
     }
 
     public List<String> getIssuedCredentials() {
-        return Collections.unmodifiableList(issuedCredentials);
+        return issuedCredentials.stream().map(StoredCredential::sdJwt).toList();
     }
     
     public WalletBatchEntry duplicate() {

@@ -20,8 +20,7 @@ public final class DisclosureSelector {
 
     private static final int ARRAY_DISCLOSURE_PART_COUNT = 2;
     private static final int OBJECT_DISCLOSURE_PART_COUNT = 3;
-    private static final int ARRAY_ELEMENT_PATH_LENGTH = 2;
-    private static final int ARRAY_PROPERTY_PATH_LENGTH = 3;
+    private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private DisclosureSelector() {
     }
@@ -50,23 +49,72 @@ public final class DisclosureSelector {
     }
 
 
-    private static SdJwtParts splitIssuedSdJwt(String issuerSdJwt) {
-        String[] parts = issuerSdJwt.split("~", -1);
-
-        if (parts.length == 0) {
-            throw new IllegalStateException("Invalid SD-JWT");
-        }
-
-        String jwt = parts[0];
-        List<String> disclosures = new ArrayList<>();
-
-        for (int i = 1; i < parts.length; i++) {
-            if (parts[i] != null && !parts[i].isBlank()) {
-                disclosures.add(parts[i]);
+    /**
+     * Resolves a normal Credential Query against the claims actually available in an issued SD-JWT.
+     * Each returned path identifies a concrete matching value, including when the request uses an array wildcard.
+     * An empty Optional means that at least one requested claim cannot be satisfied.
+     */
+    public static Optional<List<DcqlClaimDto>> matchingClaims(
+            final String issuerSdJwt, final List<DcqlClaimDto> requestedClaims) {
+        final var parts = splitIssuedSdJwt(issuerSdJwt);
+        final var payload = extractPayload(parts.jwt());
+        final var digestPaths = buildDigestPathMap(payload, new ArrayList<>());
+        augmentDigestMapFromDisclosures(parts.disclosures(), digestPaths);
+        final Map<List<Object>, JsonNode> values = new LinkedHashMap<>();
+        indexClaimValues(payload, List.of(), values);
+        for (String disclosure : parts.disclosures()) {
+            final var path = resolveDisclosurePath(disclosure, digestPaths);
+            if (!path.isEmpty()) {
+                final var elements = decodeDisclosure(disclosure);
+                indexClaimValues(MAPPER.valueToTree(elements.getLast()), path, values);
             }
         }
 
-        return new SdJwtParts(jwt, disclosures);
+        final List<DcqlClaimDto> matches = new ArrayList<>();
+        for (DcqlClaimDto requested : requestedClaims) {
+            final var paths = values.entrySet().stream()
+                    .filter(e -> e.getKey().size() == requested.getPath().size())
+                    .filter(e -> compatiblePrefix(e.getKey(), requested.getPath()))
+                    .filter(e -> matchesExpectedValue(e.getValue(), requested.getValues()))
+                    .map(Map.Entry::getKey).toList();
+            if (paths.isEmpty()) {
+                return Optional.empty();
+            }
+            paths.forEach(path -> matches.add(new DcqlClaimDto().path(path)));
+        }
+        return Optional.of(matches);
+    }
+
+    private static boolean matchesExpectedValue(JsonNode actual, List<Object> expected) {
+        return expected == null || expected.stream()
+                .map(value -> (JsonNode) MAPPER.valueToTree(value))
+                .anyMatch(value -> actual.isIntegralNumber() && value.isIntegralNumber()
+                        ? actual.bigIntegerValue().equals(value.bigIntegerValue())
+                        : actual.equals(value));
+    }
+
+    private static void indexClaimValues(JsonNode node, List<Object> path, Map<List<Object>, JsonNode> values) {
+        if (isArrayDisclosure(node)) {
+            return;
+        }
+        if (!path.isEmpty()) {
+            values.put(path, node);
+        }
+        if (node.isObject()) {
+            node.properties().stream()
+                    .filter(property -> !"_sd".equals(property.getKey()) && !"_sd_alg".equals(property.getKey()))
+                    .forEach(property -> indexClaimValues(property.getValue(), appendPath(path, property.getKey()), values));
+        } else if (node.isArray()) {
+            for (int i = 0; i < node.size(); i++) {
+                indexClaimValues(node.get(i), appendPath(path, i), values);
+            }
+        }
+    }
+
+    private static SdJwtParts splitIssuedSdJwt(String issuerSdJwt) {
+        String[] parts = issuerSdJwt.split("~", -1);
+
+        return new SdJwtParts(parts[0], Arrays.stream(parts).skip(1).filter(part -> !part.isBlank()).toList());
     }
 
     /**
@@ -140,12 +188,16 @@ public final class DisclosureSelector {
         for (int i = 0; i < node.size(); i++) {
             final JsonNode element = node.get(i);
             final List<Object> elementPath = appendPath(currentPath, i);
-            if (element.isObject() && element.size() == 1 && element.has("...")) {
+            if (isArrayDisclosure(element)) {
                 result.put(element.get("...").asText(), elementPath);
             } else {
                 result.putAll(buildDigestPathMap(element, elementPath));
             }
         }
+    }
+
+    private static boolean isArrayDisclosure(JsonNode node) {
+        return node.isObject() && node.size() == 1 && node.has("...");
     }
 
     private static List<Object> appendPath(final List<Object> parentPath, final Object segment) {
@@ -165,61 +217,19 @@ public final class DisclosureSelector {
     }
 
     private static boolean augmentDisclosure(final String disclosure, final Map<String, List<Object>> digestToPath) {
-        final List<Object> parts = decodeDisclosure(disclosure);
-        if (parts.size() != ARRAY_DISCLOSURE_PART_COUNT && parts.size() != OBJECT_DISCLOSURE_PART_COUNT) {
+        final var valuePath = resolveDisclosurePath(disclosure, digestToPath);
+        if (valuePath.isEmpty()) {
             return false;
         }
-        final List<Object> parentPath = digestToPath.get(Sha256Base64Url.ofUsAscii(disclosure));
-        if (parentPath == null) {
-            return false;
-        }
-
-        final List<Object> valuePath = new ArrayList<>(parentPath);
-        final Object value;
-        if (parts.size() == OBJECT_DISCLOSURE_PART_COUNT) {
-            final Object key = parts.get(1);
-            if (!(key instanceof String)) {
-                return false;
-            }
-            valuePath.add(key);
-            value = parts.get(2);
-        } else {
-            value = parts.get(1);
-        }
-        if (value instanceof Map<?, ?> valueMap) {
-            return registerObjectDigests(valueMap, valuePath, digestToPath);
-        }
-        return value instanceof List<?> arrayValue && registerArrayDigests(arrayValue, valuePath, digestToPath);
-    }
-
-    // Each nested digest retains its own path while later Disclosures extend sibling paths.
-    @SuppressWarnings({"unchecked", "PMD.AvoidInstantiatingObjectsInLoops"})
-    private static boolean registerObjectDigests(
-            final Map<?, ?> value, final List<Object> valuePath, final Map<String, List<Object>> digestToPath) {
-        final Object sdNode = value.get("_sd");
-        if (!(sdNode instanceof List<?>)) {
+        final Object value = decodeDisclosure(disclosure).getLast();
+        if (!(value instanceof Map<?, ?>) && !(value instanceof List<?>)) {
             return false;
         }
         boolean changed = false;
-        for (String nestedDigest : (List<String>) sdNode) {
-            if (!digestToPath.containsKey(nestedDigest)) {
-                digestToPath.put(nestedDigest, new ArrayList<>(valuePath));
+        final var nested = buildDigestPathMap(MAPPER.valueToTree(value), valuePath);
+        for (var entry : nested.entrySet()) {
+            if (digestToPath.putIfAbsent(entry.getKey(), entry.getValue()) == null) {
                 changed = true;
-            }
-        }
-        return changed;
-    }
-
-    private static boolean registerArrayDigests(
-            final List<?> value, final List<Object> valuePath, final Map<String, List<Object>> digestToPath) {
-        boolean changed = false;
-        for (int i = 0; i < value.size(); i++) {
-            if (value.get(i) instanceof Map<?, ?> element) {
-                final Object digest = element.get("...");
-                if (digest instanceof String stringDigest && !digestToPath.containsKey(stringDigest)) {
-                    digestToPath.put(stringDigest, appendPath(valuePath, i));
-                    changed = true;
-                }
             }
         }
         return changed;
@@ -235,58 +245,19 @@ public final class DisclosureSelector {
                 .map(DcqlClaimDto::getPath)
                 .anyMatch(requestedPath -> requestedPath != null
                         && !requestedPath.isEmpty()
-                        && matchesRequestedPath(actualPath, requestedPath));
+                        && compatiblePrefix(actualPath, requestedPath));
     }
 
-    private static boolean matchesRequestedPath(List<Object> actualPath, List<Object> requestedPath) {
-        if (isEmptyPath(actualPath) || isEmptyPath(requestedPath)) {
-            return false;
+    private static boolean compatiblePrefix(List<Object> actualPath, List<Object> requestedPath) {
+        final int commonLength = Math.min(actualPath.size(), requestedPath.size());
+        for (int i = 0; i < commonLength; i++) {
+            final Object requested = requestedPath.get(i);
+            final Object actual = actualPath.get(i);
+            if (!(requested == null && actual instanceof Integer) && !Objects.equals(actual, requested)) {
+                return false;
+            }
         }
-        if (actualPath.equals(requestedPath)) {
-            return true;
-        }
-        return (actualPath.size() < requestedPath.size()
-                && requestedPath.subList(0, actualPath.size()).equals(actualPath))
-                || matchesArrayPath(actualPath, requestedPath);
-    }
-
-    private static boolean isEmptyPath(final List<Object> path) {
-        return path == null || path.isEmpty();
-    }
-
-    private static boolean matchesArrayPath(final List<Object> actual, final List<Object> requested) {
-        if (!(requested.getFirst() instanceof String)) {
-            return false;
-        }
-        if (requested.size() == ARRAY_ELEMENT_PATH_LENGTH && requested.get(1) == null) {
-            return matchesArrayElement(actual, requested);
-        }
-        if (requested.size() != ARRAY_PROPERTY_PATH_LENGTH || !(requested.get(2) instanceof String)) {
-            return false;
-        }
-        if (requested.get(1) == null) {
-            return matchesArrayElement(actual, requested)
-                    || (matchesArrayProperty(actual, requested) && actual.get(1) instanceof Integer);
-        }
-        return requested.get(1) instanceof Integer && matchesIndexedArrayPath(actual, requested);
-    }
-
-    private static boolean matchesArrayElement(final List<Object> actual, final List<Object> requested) {
-        return actual.size() == ARRAY_ELEMENT_PATH_LENGTH
-                && Objects.equals(actual.getFirst(), requested.getFirst())
-                && actual.get(1) instanceof Integer;
-    }
-
-    private static boolean matchesArrayProperty(final List<Object> actual, final List<Object> requested) {
-        return actual.size() == ARRAY_PROPERTY_PATH_LENGTH
-                && Objects.equals(actual.getFirst(), requested.getFirst())
-                && Objects.equals(actual.get(2), requested.get(2));
-    }
-
-    private static boolean matchesIndexedArrayPath(final List<Object> actual, final List<Object> requested) {
-        return (actual.size() == ARRAY_ELEMENT_PATH_LENGTH || matchesArrayProperty(actual, requested))
-                && Objects.equals(actual.getFirst(), requested.getFirst())
-                && Objects.equals(actual.get(1), requested.get(1));
+        return true;
     }
 
     private static List<Object> resolveDisclosurePath(

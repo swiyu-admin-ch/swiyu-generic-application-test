@@ -8,6 +8,7 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.credential_response.Cred
 import ch.admin.bj.swiyu.swiyu_test_wallet.util.JwtSupport;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.DPoPSupport;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.JWESupport;
+import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.WalletJwe;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -58,9 +59,10 @@ final class CredentialIssuerClient {
         return collectTransactionIdFromDeferredOffer(walletBatchEntry, issuerDeepLink);
     }
     WalletBatchEntry collectTransactionIdFromDeferredOffer(final WalletBatchEntry walletBatchEntry, final URI issuerDeepLink) {
-        walletBatchEntry.receiveDeepLinkAndValidateIt(wallet.getIssuerContext().getContextualizedUri(issuerDeepLink));
+        walletBatchEntry.receiveDeepLinkAndValidateIt(issuerDeepLink);
         walletBatchEntry.setIssuerWellKnownConfiguration(getIssuerWellKnownConfiguration(walletBatchEntry));
         walletBatchEntry.setIssuerMetadata(getIssuerWellKnownMetadata(walletBatchEntry));
+        walletBatchEntry.setCredentialConfigurationSupported();
 
         if (wallet.getProfile().dpop()) {
             final String nonceInitial = collectDPoPNonce(walletBatchEntry);
@@ -70,8 +72,6 @@ final class CredentialIssuerClient {
         } else {
             walletBatchEntry.setToken(collectToken(walletBatchEntry));
         }
-        walletBatchEntry.setCredentialConfigurationSupported();
-
         walletBatchEntry.generateHolderKeys();
 
         CredentialResponse deferredCredentialTransactionIdResponse = postCredentialRequestWithFreshProofs(walletBatchEntry);
@@ -88,74 +88,23 @@ final class CredentialIssuerClient {
         return walletBatchEntry;
     }
     OAuthAuthorizationServerMetadata getIssuerWellKnownConfiguration(WalletEntry walletEntry) {
-        final URI issuerUri = wallet.getIssuerContext().getContextualizedUri(walletEntry.getIssuerUri());
-        final URI issuerOpenIdConfiguration = UriComponentsBuilder
-                .fromUri(issuerUri)
-                .pathSegment(".well-known", "openid-configuration")
-                .build()
-                .toUri();
-
-        final JsonNode rawMetadata;
-
-        if (wallet.getProfile().signedMetadataPreferred()) {
-            final String jwt = wallet.getRestClient().get()
-                    .uri(issuerOpenIdConfiguration)
-                    .header(HttpHeaders.ACCEPT, APPLICATION_JWT)
-                    .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
-                    .retrieve()
-                    .body(String.class);
-
-            rawMetadata = JwtSupport.decodePayloadToJsonNode(jwt);
-
-        } else {
-            rawMetadata = wallet.getRestClient().get()
-                    .uri(issuerOpenIdConfiguration)
-                    .header(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
-                    .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
-                    .retrieve()
-                    .body(JsonNode.class);
-        }
-
+        final var rawMetadata = discoverMetadata(walletEntry, "openid-configuration");
+        requireMetadataIdentifier(rawMetadata, "issuer", walletEntry);
         walletEntry.setIssuerWellKnownConfigurationRaw(rawMetadata);
 
         try {
             ObjectMapper mapper = JsonMapper.builder()
                     .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
                     .build();
-
             return mapper.treeToValue(rawMetadata, OAuthAuthorizationServerMetadata.class);
-
         } catch (JacksonException e) {
             throw new IllegalStateException("Failed to parse issuer well-known configuration", e);
         }
     }
+
     IssuerMetadata getIssuerWellKnownMetadata(WalletEntry walletEntry) {
-        final URI issuerUri = wallet.getIssuerContext().getContextualizedUri(walletEntry.getIssuerUri());
-        final URI issuerOpenIdCredentialIssuer = UriComponentsBuilder
-                .fromUri(issuerUri)
-                .pathSegment(".well-known", "openid-credential-issuer")
-                .build()
-                .toUri();
-
-        final JsonNode rawMetadata;
-
-        if (wallet.getProfile().signedMetadataPreferred()) {
-            final String jwt = wallet.getRestClient().get()
-                    .uri(issuerOpenIdCredentialIssuer)
-                    .header(HttpHeaders.ACCEPT, APPLICATION_JWT)
-                    .retrieve()
-                    .body(String.class);
-
-            rawMetadata = JwtSupport.decodePayloadToJsonNode(jwt);
-
-        } else {
-            rawMetadata = wallet.getRestClient().get()
-                    .uri(issuerOpenIdCredentialIssuer)
-                    .header(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
-                    .retrieve()
-                    .body(JsonNode.class);
-        }
-
+        final var rawMetadata = discoverMetadata(walletEntry, "openid-credential-issuer");
+        requireMetadataIdentifier(rawMetadata, "credential_issuer", walletEntry);
         walletEntry.setIssuerMetadataRaw(rawMetadata);
 
         try {
@@ -163,13 +112,67 @@ final class CredentialIssuerClient {
                     .disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
                     .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
                     .build();
-
             return mapper.treeToValue(rawMetadata, IssuerMetadata.class);
-
         } catch (JacksonException e) {
             throw new IllegalStateException("Failed to parse issuer metadata", e);
         }
     }
+
+    // Swiss issuance profile §12.2.2: support both appended OIDC and inserted well-known paths.
+    // Prefer the mandatory appended location; only an absent endpoint warrants trying the alternative.
+    private JsonNode discoverMetadata(WalletEntry entry, String discoveryName) {
+        final URI identifier = entry.getIssuerUri();
+        final String wellKnown = "/.well-known/" + discoveryName;
+        final URI appended = UriComponentsBuilder.fromUri(identifier).pathSegment(".well-known", discoveryName).build(true).toUri();
+        try {
+            return retrieveMetadata(entry, appended);
+        } catch (HttpClientErrorException.NotFound e) {
+            final URI inserted = UriComponentsBuilder.fromUri(identifier)
+                    .replacePath(wellKnown + identifier.getRawPath()).build(true).toUri();
+            if (appended.equals(inserted)) {
+                throw e;
+            }
+            return retrieveMetadata(entry, inserted);
+        }
+    }
+
+    private JsonNode retrieveMetadata(WalletEntry entry, URI discoveryUri) {
+        final URI contextualized = wallet.getIssuerContext().getContextualizedUri(discoveryUri);
+        if (!wallet.getProfile().signedMetadataPreferred()) {
+            return wallet.getRestClient().get()
+                    .uri(contextualized)
+                    .header(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
+                    .retrieve()
+                    .body(JsonNode.class);
+        }
+
+        final String jwt = wallet.getRestClient().get()
+                .uri(contextualized)
+                .header(HttpHeaders.ACCEPT, APPLICATION_JWT)
+                .retrieve()
+                .body(String.class);
+        final var signer = wallet.getTrustedIssuerMetadataSigner();
+        if (signer == null) {
+            // Historical artifact-inspection tests deliberately read metadata without establishing trust.
+            return JwtSupport.decodePayloadToJsonNode(jwt);
+        }
+        final var signed = signer.verify(jwt, "openidvci-issuer-metadata+jwt", "swiss-profile-issuance:1.0.0");
+        final var metadata = new ObjectMapper().readTree(signed.getPayload().toString());
+        requireMetadataIdentifier(metadata, "sub", entry);
+        if (!metadata.path("iat").isIntegralNumber()) {
+            throw new IllegalStateException("Signed issuer metadata must contain iat");
+        }
+        return metadata;
+    }
+
+    // OID4VCI §12.2.4 and RFC 8414 §3.3 require exact string equality, not contextualized routing URLs.
+    private void requireMetadataIdentifier(JsonNode metadata, String field, WalletEntry entry) {
+        if (metadata == null || !entry.getCredentialOffer().getCredentialIssuerUriAsString()
+                .equals(metadata.path(field).asString())) {
+            throw new IllegalStateException("Issuer metadata " + field + " does not match the Credential Offer identifier");
+        }
+    }
+
     OAuthToken collectToken(WalletEntry walletEntry) {
         final URI tokenUri = wallet.getIssuerContext().getContextualizedUri(walletEntry.getIssuerTokenUri());
         final String preAuthorizedCode = walletEntry.getPreAuthorizedCode();
@@ -335,7 +338,7 @@ final class CredentialIssuerClient {
             final JsonArray credentials = credentialResponse.getAsJsonArray(CREDENTIALS);
             credentials.forEach(c -> {
                 final String credential = c.getAsJsonObject().get(CREDENTIAL).getAsString();
-                walletEntry.addIssuedCredential(credential);
+                walletEntry.storeReceivedCredential(credential);
             });
         }
 
@@ -449,7 +452,7 @@ final class CredentialIssuerClient {
      * ready for a Credential Request, which the caller sends, for a test that needs to send it its own way or repeat it.
      */
     WalletBatchEntry receiveOfferAndCollectToken(final WalletBatchEntry entry, final URI offerDeepLink, final Integer count) {
-        entry.receiveDeepLinkAndValidateIt(wallet.getIssuerContext().getContextualizedUri(offerDeepLink));
+        entry.receiveDeepLinkAndValidateIt(offerDeepLink);
         entry.setIssuerWellKnownConfiguration(getIssuerWellKnownConfiguration(entry));
         entry.setIssuerMetadata(getIssuerWellKnownMetadata(entry));
         entry.setCredentialConfigurationSupported();
@@ -463,10 +466,11 @@ final class CredentialIssuerClient {
             entry.setToken(collectToken(entry));
         }
 
-        int effectiveCount = (count != null)
-                ? count
-                : entry.getIssuerMetadata().getBatchCredentialIssuance().getBatchSize();
-        entry.generateHolderKeys(effectiveCount);
+        if (count == null) {
+            entry.generateHolderKeys();
+        } else {
+            entry.generateHolderKeys(count);
+        }
 
         return entry;
     }
@@ -516,7 +520,7 @@ final class CredentialIssuerClient {
             final JsonArray credentials = credentialResponse.getAsJsonArray(CREDENTIALS);
             credentials.forEach(c -> {
                 final String credential = c.getAsJsonObject().get(CREDENTIAL).getAsString();
-                walletEntry.addIssuedCredential(credential);
+                walletEntry.storeReceivedCredential(credential);
             });
         }
 
@@ -637,12 +641,7 @@ final class CredentialIssuerClient {
             return requestedEnc;
         }
 
-        assertThat(supportedEncValues)
-                .as("issuer encryption metadata enc_values_supported")
-                .isNotNull()
-                .isNotEmpty();
-
-        return supportedEncValues.getFirst();
+        return WalletJwe.selectContentEncryption(supportedEncValues).getName();
     }
     String collectDPoPNonce(WalletEntry walletEntry) {
         ResponseEntity<NonceResponse> response = collectNonce(walletEntry);

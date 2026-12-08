@@ -140,12 +140,13 @@ so enable AMD64 emulation when testing on an ARM host.
 ./scripts/test-sample-compose.sh verifier ../swiyu-verifier/sample.compose.yml
 ```
 
-Each check uses the image declared in the sample. It starts the sample in an isolated Compose project with local
-test fixtures, verifies PostgreSQL health and application readiness, and reads the sample metadata. The Issuer check
-creates an offer and reads back `OFFERED`. The Verifier check creates a verification and reads back `PENDING`.
+Each check uses the official sample with a temporary Compose override selecting the component's `:stable` image.
+It starts the sample in an isolated Compose project with local test fixtures, verifies PostgreSQL health and
+application readiness, and reads the sample metadata. The Issuer check creates an offer and reads back `OFFERED`.
+The Verifier check creates a verification and reads back `PENDING`.
 
 To run the complete Wallet journey, use JDK 25 or newer. Both samples start in the same Compose project with a local
-MockServer for DID resolution. A temporary Compose override selects the Issuer and Verifier `:stable` images without
+MockServer for DID resolution. The same Compose overrides select the Issuer and Verifier `:stable` images without
 editing the checked-out sample files.
 
 ```bash
