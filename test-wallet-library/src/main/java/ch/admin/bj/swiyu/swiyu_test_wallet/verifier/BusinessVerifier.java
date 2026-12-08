@@ -6,6 +6,7 @@ import ch.admin.bj.swiyu.gen.verifier.invoker.ApiClient;
 import ch.admin.bj.swiyu.gen.verifier.model.*;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.TestPresentationDefinitions;
 import ch.admin.bj.swiyu.swiyu_test_wallet.util.HttpTraceInterceptor;
+import ch.admin.bj.swiyu.swiyu_test_wallet.util.ManagementJsonAcceptInterceptor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.client.RestClient;
@@ -219,7 +220,7 @@ public class BusinessVerifier {
     }
 
     private void configureApis() {
-        var builder = RestClient.builder();
+        var builder = RestClient.builder().requestInterceptor(new ManagementJsonAcceptInterceptor());
         if (traceInterceptor != null) {
             builder = builder.requestInterceptor(traceInterceptor);
         }
