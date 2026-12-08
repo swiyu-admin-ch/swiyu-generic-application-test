@@ -40,7 +40,7 @@ import static org.awaitility.Awaitility.await;
 class VerifierRequestObjectRefreshE2ETest extends BaseTest {
 
     @Test
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1713",
             summary = "Wallet retrieves a fresh signed request after the previous document expires",
             description = """
                     Given a pending verification that uses short-lived signed Request Objects and a valid credential.

@@ -34,7 +34,7 @@ import static org.mockserver.model.HttpRequest.request;
 class StatusListWidthCacheInteroperabilityE2ETest extends BaseTest {
 
     @Test
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1708",
             summary = "Verifier reuses independent cached standard status lists with different supported entry widths",
             description = """
                     Given two genuinely issued credentials refer to different published status lists with 1-bit and 8-bit entries,

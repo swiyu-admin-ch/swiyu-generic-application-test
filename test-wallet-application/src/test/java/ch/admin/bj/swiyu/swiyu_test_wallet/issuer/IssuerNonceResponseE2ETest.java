@@ -26,7 +26,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class IssuerNonceResponseE2ETest extends BaseTest {
 
     @Test
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1704",
             summary = "Public nonce endpoint returns non-cacheable challenges usable for protected issuance",
             description = """
                     Given a Wallet with a normal pre-authorized offer and its metadata.

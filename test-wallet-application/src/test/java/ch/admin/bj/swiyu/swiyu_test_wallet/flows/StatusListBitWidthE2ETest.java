@@ -36,7 +36,7 @@ class StatusListBitWidthE2ETest extends BaseTest {
 
     @ParameterizedTest(name = "Status list with {0} bits per credential")
     @ValueSource(ints = {1, 2, 4, 8})
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1699",
             summary = "Supported status-list bit widths interoperate from issuance to verification",
             description = """
                     Given a list using a supported entry width and two issued credentials with distinct list indexes.

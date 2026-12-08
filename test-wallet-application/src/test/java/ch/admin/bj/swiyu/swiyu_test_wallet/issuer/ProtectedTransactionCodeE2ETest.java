@@ -25,7 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ProtectedTransactionCodeE2ETest extends BaseTest {
 
     @Test
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1706",
             summary = "Transaction code issuance interoperates with protected credential collection and verification",
             description = """
                     Given the Business Issuer creates an offer requiring a six-digit transaction code.

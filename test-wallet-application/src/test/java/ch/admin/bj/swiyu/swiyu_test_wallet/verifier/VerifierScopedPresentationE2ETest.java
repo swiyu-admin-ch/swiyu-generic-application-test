@@ -39,7 +39,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class VerifierScopedPresentationE2ETest extends BaseTest {
 
     @Test
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1714",
             summary = "Wallet completes a scope-based verification using the trusted embedded VQPS",
             description = """
                     Given a valid issued credential and a Verifier that registers a verification purpose

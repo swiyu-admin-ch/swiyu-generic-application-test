@@ -46,7 +46,7 @@ class VerifierDidResolutionRecoveryE2ETest extends BaseTest {
     private static final Duration DELAYED_RESPONSE = READ_TIMEOUT.multipliedBy(3);
 
     @Test
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1711",
             summary = "Verifier completes a fresh verification after issuer DID resolution recovers",
             description = """
                     Given a genuinely issued valid Credential and a Verifier using its configured key cache.
@@ -67,7 +67,7 @@ class VerifierDidResolutionRecoveryE2ETest extends BaseTest {
     }
 
     @Test
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1712",
             summary = "Verifier closes a timed-out DID resolution and completes a new verification after recovery",
             description = """
                     Given a genuine issued Credential and a Base Registry serving the correct issuer DID log.

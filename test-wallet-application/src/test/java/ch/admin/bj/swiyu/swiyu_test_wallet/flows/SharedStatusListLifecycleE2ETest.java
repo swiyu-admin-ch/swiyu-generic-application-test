@@ -26,7 +26,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class SharedStatusListLifecycleE2ETest extends BaseTest {
 
     @Test
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1698",
             summary = "An independent credential on the same status list remains valid during batch suspension",
             description = """
                     Given a three-credential batch and a separate Wallet's credential on the same fresh status list.

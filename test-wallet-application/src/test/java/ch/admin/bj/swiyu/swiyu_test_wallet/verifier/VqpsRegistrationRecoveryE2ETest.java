@@ -51,7 +51,7 @@ import static org.mockserver.model.JsonBody.json;
 class VqpsRegistrationRecoveryE2ETest extends BaseTest {
 
     @Test
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1718",
             summary = "Verifier completes purpose registration and presentation after a temporary Trust Registry failure",
             description = """
                     Given a legitimate issued Credential and a Business Verifier initiating a new purpose with DCQL.

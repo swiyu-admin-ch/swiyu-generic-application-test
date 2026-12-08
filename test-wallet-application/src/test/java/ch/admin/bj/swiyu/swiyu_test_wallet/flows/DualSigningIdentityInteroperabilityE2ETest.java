@@ -53,7 +53,7 @@ import static org.mockserver.model.HttpRequest.request;
 class DualSigningIdentityInteroperabilityE2ETest extends BaseTest {
 
     @Test
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1690",
             summary = "Issuer and Verifier complete a protected journey using their configured alternative identities",
             description = """
                     Given both components have a separate configured migration identity and the Business Issuer

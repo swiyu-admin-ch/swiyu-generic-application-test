@@ -29,7 +29,7 @@ class PartialBatchIssuanceE2ETest extends BaseTest {
 
     @ParameterizedTest(name = "Wallet requests {0} credentials")
     @ValueSource(ints = {1, 3})
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1694",
             summary = "Protected partial batch issuance returns exactly the requested credentials",
             description = """
                     Given an Issuer offering batch issuance and a Wallet choosing fewer proofs than the advertised maximum.
@@ -77,7 +77,7 @@ class PartialBatchIssuanceE2ETest extends BaseTest {
     }
 
     @Test
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1695",
             summary = "Deferred partial batch retains the requested proof count and final credential data",
             description = """
                     Given an Issuer deferring a batch of three requested credentials and a protected Wallet.
