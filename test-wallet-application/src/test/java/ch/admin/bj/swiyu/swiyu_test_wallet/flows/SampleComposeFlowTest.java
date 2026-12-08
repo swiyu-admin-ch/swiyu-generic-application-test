@@ -86,7 +86,7 @@ class SampleComposeFlowTest {
         final var query = new DcqlQueryDto().credentials(List.of(new DcqlCredentialDto()
                 .id("sample")
                 .format("dc+sd-jwt")
-                .meta(new DcqlCredentialMetaDto().typeValues(null).vctValues(List.of("betaid-sdjw-v2")))
+                .meta(new DcqlCredentialMetaDto().vctValues(List.of("betaid-sdjw-v2")))
                 .claims(List.of(dcqlClaim("family_name")))
                 .requireCryptographicHolderBinding(true)))
                 .credentialSets(null);

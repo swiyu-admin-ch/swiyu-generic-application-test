@@ -26,8 +26,7 @@ public class VerificationRequests {
 
     public static DcqlQueryDto defaultDcqlQuery(final List<DcqlClaimDto> claims, final boolean withKeyBinding) {
         final DcqlCredentialMetaDto meta = new DcqlCredentialMetaDto()
-                .vctValues(List.of(DEFAULT_VCT))
-                .typeValues(null);
+                .vctValues(List.of(DEFAULT_VCT));
 
         final DcqlCredentialDto credential = new DcqlCredentialDto()
                 .id(DEFAULT_CREDENTIAL_ID)
