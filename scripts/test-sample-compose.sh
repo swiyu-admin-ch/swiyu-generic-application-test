@@ -27,23 +27,18 @@ fail() {
     exit 1
 }
 
-[[ $live == true || $live == false ]] || fail 'SAMPLE_LIVE_REGISTRIES must be true or false'
-if "$live" && [[ $component != pair ]]; then
-    fail 'Live registries are supported by the paired Wallet journey only'
-fi
+[[ $live == true || $live == false ]] || fail 'Invalid registry mode'
+if "$live" && [[ $component != pair ]]; then fail 'Real registries require the paired Wallet journey'; fi
 issuer_tag=${ISSUER_IMAGE_TAG:-stable}
 verifier_tag=${VERIFIER_IMAGE_TAG:-stable}
 for tag in "$issuer_tag" "$verifier_tag"; do
-    [[ $tag =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || fail 'Invalid component image tag'
+    [[ $tag =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || fail 'Invalid image tag'
 done
 for command in docker curl jq git; do
     command -v "$command" > /dev/null || fail "Required command is missing: $command"
 done
 project="swiyu-sample-$component-$$-$RANDOM"
-if "$live"; then
-    # The issuer persists its rotated, single-use refresh token in PostgreSQL.
-    project=swiyu-sample-live
-fi
+if "$live"; then project=swiyu-sample-live; fi
 work_dir=$(mktemp -d)
 body="$work_dir/response.json"
 maven_log="$work_dir/maven.log"
@@ -61,15 +56,17 @@ run_compose() {
 write_diagnostics() {
     local log_dir="$repo_root/target/sample-logs"
     if "$live"; then
-        # Never send real registry credentials or raw protocol diagnostics to the public repository.
+        # Never place real registry diagnostics inside a repository or public artifact.
         log_dir="$live_state_dir/logs"
         mkdir -p -- "$log_dir" || return
         chmod 700 "$log_dir" || return
         local private_log="$log_dir/$project-$(date +%Y%m%d-%H%M%S).log"
         {
             cat -- "$compose_log" "$maven_log" 2>/dev/null || true
-            "${compose[@]}" ps --all || true
-            "${compose[@]}" logs --no-color --tail 250 || true
+            if "$compose_started"; then
+                "${compose[@]}" ps --all || true
+                "${compose[@]}" logs --no-color --tail 250 || true
+            fi
         } > "$private_log" 2>&1 || return
         chmod 600 "$private_log"
         printf '[Compose] Private local diagnostics saved (not uploaded)\n' >&2
@@ -119,6 +116,7 @@ cleanup() {
         fi
         if "$cleanup_failed"; then
             printf 'FAIL [%s/cleanup] Docker Compose could not remove project %s\n' "$component" "$project" >&2
+            printf 'Failed phase: %s/cleanup (exit 1)\n' "$component" >&2
             status=1
         fi
     fi
@@ -143,11 +141,24 @@ if "$live"; then
         permissions=$(stat -c '%a' "$registry_env")
     fi
     [[ $permissions == 600 ]] || fail 'The registry configuration must have permissions 600'
-    live_state_dir=$(cd -- "$(dirname -- "$registry_env")" && pwd)
+    config_dir=$(cd -- "$(dirname -- "$registry_env")" && pwd -P)
+    registry_env="$config_dir/$(basename -- "$registry_env")"
+    [[ $config_dir != "$repo_root" && $config_dir != "$repo_root/"* ]] || fail 'Keep the live registry configuration outside the repository'
+    live_state_dir=$config_dir
+    # Preserve the existing default local database; other env files receive their own state and volume.
+    if [[ $registry_env != "$HOME/.config/swiyu/sample-tests/registry.env" ]]; then
+        state_id=$(printf '%s' "$registry_env" | git hash-object --stdin)
+        state_id=${state_id:0:12}
+        project="swiyu-sample-live-$state_id"
+        live_state_dir="$config_dir/.sample-state-$state_id"
+        mkdir -p -- "$live_state_dir"
+        chmod 700 "$live_state_dir"
+        compose=(docker compose --progress quiet --env-file /dev/null --project-name "$project")
+    fi
     live_lock="$live_state_dir/.sample-run-lock"
-    mkdir -- "$live_lock" || fail 'A live sample run is already active (or its lock needs manual inspection)'
+    mkdir -- "$live_lock" || fail 'A live sample run is already active'
     live_lock_acquired=true
-    # This is an operator-owned local shell configuration, not a file from the repository.
+    # The operator supplies this trusted shell configuration locally; its content is never printed.
     source "$registry_env" > /dev/null 2>&1 || fail 'Could not load private registry configuration'
     for name in ISSUER_ID DID_STATUS_LIST_VERIFICATION_METHOD DID_SDJWT_VERIFICATION_METHOD VERIFIER_DID \
         DID_VERIFICATION_METHOD SDJWT_KEY_FILE STATUS_LIST_KEY_FILE SIGNING_KEY_FILE SWIYU_PARTNER_ID \
@@ -163,9 +174,14 @@ if "$live"; then
     for did in "$ISSUER_ID" "$VERIFIER_DID"; do
         [[ $did == did:webvh:*:identifier-reg.trust-infra.swiyu-int.admin.ch:api:v1:did:* ]] || fail 'Only Sandbox did:webvh identities are supported'
     done
+    identity_hash=$(printf '%s\n' "$SWIYU_PARTNER_ID" "$ISSUER_ID" | git hash-object --stdin)
+    if [[ -f "$live_state_dir/identity.sha" ]]; then
+        [[ $(cat "$live_state_dir/identity.sha") == "$identity_hash" ]] || fail 'The configuration identity does not match the persisted issuer state'
+    else
+        printf '%s\n' "$identity_hash" > "$live_state_dir/identity.sha"
+    fi
     printf '[Sample flow] Using real Sandbox DID and Status registries (TP2.0 onboarding not required)\n'
 else
-    # Use the local identity fixtures. The sample .env files contain user placeholders.
     fixtures=$(
         unset ISSUER_ID DID_STATUS_LIST_VERIFICATION_METHOD DID_SDJWT_VERIFICATION_METHOD
         unset VERIFIER_DID DID_VERIFICATION_METHOD
@@ -183,8 +199,6 @@ prepare_sample() (
     sample=$(cd -- "$(dirname -- "$sample_path")" && pwd)/$(basename -- "$sample_path")
     sample_env="$(dirname -- "$sample")/.env"
     [[ -f $sample_env ]] || sample_env=/dev/null
-    # Preserve settings shipped by the component (such as DEEPLINK_SCHEMA). Only user-specific
-    # credentials, local network wiring, and the requested image tag are supplied by this runner.
     local sample_compose=(docker compose --progress quiet --env-file "$sample_env" --project-name "$project")
 
     if [[ $sample_component == issuer ]]; then
@@ -283,6 +297,7 @@ EOF
 
     sample_commit=$(git -C "$(dirname -- "$sample")" rev-parse HEAD 2>/dev/null || printf 'unknown')
     printf 'Sample commit: %s %s (blob %s)\n' "$sample_component" "$sample_commit" "$(git hash-object -- "$sample")"
+    # The shipped .env is used for sample defaults; missing sample settings are not synthesized.
     if "$live"; then
         "${sample_compose[@]}" --file "$sample" --file "$override" config --format json > "$work_dir/$sample_component.json" 2>> "$compose_log"
     else
@@ -377,6 +392,8 @@ case "$component" in
         fi
         (
             cd -- "$repo_root"
+            unset ISSUER_CUSTOMER_KEY ISSUER_CUSTOMER_SECRET ISSUER_ACCESS_TOKEN ISSUER_REFRESH_TOKEN
+            unset VERIFIER_CUSTOMER_KEY VERIFIER_CUSTOMER_SECRET VERIFIER_ACCESS_TOKEN VERIFIER_REFRESH_TOKEN
             ./mvnw -B -q --no-transfer-progress -pl test-wallet-application -am test \
                 -Dtest=SampleComposeFlowTest -Dsurefire.failIfNoSpecifiedTests=false \
                 -Dsample.compose=true -Dsample.issuer.url="$issuer_url" \

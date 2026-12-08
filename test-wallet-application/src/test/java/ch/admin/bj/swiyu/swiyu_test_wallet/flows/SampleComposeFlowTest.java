@@ -22,8 +22,8 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 
-import java.net.URI;
 import java.io.IOException;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -127,7 +127,7 @@ class SampleComposeFlowTest {
         }
     }
 
-    /** Reuse the list registered by the persistent local Issuer, so repeated sample runs do not consume registry slots. */
+    /** Reuse the status list and its indexes from the persisted local Issuer database. */
     private StatusList sandboxStatusList(BusinessIssuer issuer) throws IOException {
         final var stateFile = Path.of(System.getProperty("sample.status-list-state"));
         final StatusList statusList;

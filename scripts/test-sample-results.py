@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""Tests for the deliberately restricted public sample report format."""
+
+import importlib.util
+import io
+import json
+import os
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+
+
+spec = importlib.util.spec_from_file_location("sample_results", Path(__file__).with_name("sample-results.py"))
+results = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(results)
+
+
+class SampleResultsTest(unittest.TestCase):
+    def create(self, log, exit_code=0, live=True):
+        return results.create_report(log, "2026-12-08T10:00:00Z", 42, exit_code, "5.1.1", "stable", live)
+
+    def test_report_retains_only_known_milestones(self):
+        log = "\n".join(results.STEPS.values()) + "\nAuthorization: Bearer DO_NOT_PUBLISH\n"
+        report = self.create(log)
+        self.assertEqual("PASS", report["result"])
+        self.assertTrue(all(report["steps"].values()))
+        self.assertNotIn("DO_NOT_PUBLISH", json.dumps(report))
+        self.assertNotIn("DO_NOT_PUBLISH", results.render(report))
+
+    def test_report_handles_failed_startup(self):
+        log = results.STEPS["issuer_ready"] + "\nFailed phase: pair/readiness/verifier-service (exit 1)\n"
+        report = self.create(log, exit_code=1)
+        self.assertEqual("FAIL", report["result"])
+        self.assertEqual("readiness/verifier-service", report["failure_phase"])
+        self.assertTrue(report["steps"]["issuer_ready"])
+        self.assertFalse(report["steps"]["verifier_ready"])
+
+    def test_fixture_run_does_not_claim_status_registry_coverage(self):
+        report = self.create("\n".join(results.STEPS.values()), live=False)
+        self.assertIsNone(report["steps"]["credential_valid"])
+        self.assertIsNone(report["steps"]["status_list_available"])
+
+    def test_rejects_non_schema_data(self):
+        report = self.create("\n".join(results.STEPS.values()))
+        report["issuer"]["private_key"] = "DO_NOT_PUBLISH"
+        with self.assertRaises(ValueError):
+            results.validate(report)
+
+    def test_pass_requires_all_applicable_milestones(self):
+        with self.assertRaises(ValueError):
+            self.create(results.STEPS["issuer_ready"])
+
+    def test_dry_run_never_contacts_github(self):
+        report = self.create("\n".join(results.STEPS.values()))
+        with patch.object(results.urllib.request, "build_opener") as opener, redirect_stdout(io.StringIO()) as output:
+            results.publish(report, dry_run=True)
+            opener.assert_not_called()
+        self.assertIn("GitHub did not execute the sample tests", output.getvalue())
+
+    def test_publication_sends_only_the_validated_report(self):
+        report = self.create("\n".join(results.STEPS.values()))
+        with patch.dict(os.environ, {"GH_TOKEN": "test-publishing-token"}), \
+                patch.object(results.urllib.request, "build_opener") as opener, redirect_stdout(io.StringIO()):
+            request_opener = opener.return_value
+            request_opener.open.return_value.__enter__.return_value.status = 204
+            results.publish(report)
+            request = request_opener.open.call_args.args[0]
+            payload = json.loads(request.data)
+            self.assertEqual("POST", request.get_method())
+            self.assertEqual({"ref", "inputs"}, set(payload))
+            self.assertEqual({"report_json"}, set(payload["inputs"]))
+            self.assertEqual(report, json.loads(payload["inputs"]["report_json"]))
+            self.assertNotIn("test-publishing-token", request.data.decode())
+
+
+if __name__ == "__main__":
+    unittest.main()
