@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# -ne 0 ]]; then
-    printf 'Usage: %s (tests stable Issuer and Verifier images with their Compose samples)\n' "$0" >&2
+if [[ ${1:-} == --live ]]; then
+    export SAMPLE_LIVE_REGISTRIES=true
+    shift
+fi
+if [[ $# -gt 2 ]]; then
+    printf 'Usage: %s [--live] [issuer-image-tag] [verifier-image-tag]\n' "$0" >&2
     exit 2
 fi
+export ISSUER_IMAGE_TAG=${1:-${ISSUER_IMAGE_TAG:-stable}}
+export VERIFIER_IMAGE_TAG=${2:-${VERIFIER_IMAGE_TAG:-stable}}
 
 scripts_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 workspace_dir=$(cd -- "$scripts_dir/../.." && pwd)

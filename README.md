@@ -140,7 +140,8 @@ so enable AMD64 emulation when testing on an ARM host.
 ./scripts/test-sample-compose.sh verifier ../swiyu-verifier/sample.compose.yml
 ```
 
-Each check uses the official sample with a temporary Compose override selecting the component's `:stable` image.
+Each check uses the official sample and its shipped `.env` settings, with a temporary Compose override selecting the
+component's `:stable` image. Missing or invalid sample settings are reported as failures, not patched in the component.
 It starts the sample in an isolated Compose project with local test fixtures, verifies PostgreSQL health and
 application readiness, and reads the sample metadata. The Issuer check creates an offer and reads back `OFFERED`.
 The Verifier check creates a verification and reads back `PENDING`.
@@ -151,12 +152,37 @@ editing the checked-out sample files.
 
 ```bash
 ./scripts/run-sample-tests.sh
+./scripts/run-sample-tests.sh 5.1.1 5.1.1
 ```
 
 The Wallet collects one SD-JWT credential through the Pre-Authorized Code Flow, then presents it in a signed DCQL
 flow using `direct_post.jwt`. The test reads `ISSUED` from the Issuer and `SUCCESS` from the Verifier. The log records
 each protocol step, one line per Wallet HTTP response, the sample commits, and the executed image digests. On failure,
 the runner prints the failed phase and saves detailed diagnostics under `target/sample-logs/`.
+
+### Sample journey with the real Sandbox registries (local opt-in)
+
+Use two published Sandbox `did:webvh` identities with matching signing keys and a dedicated Issuer API application
+subscribed to the Status Registry. TP2.0 profile verification is not required for this journey: the Business Verifier
+explicitly accepts the Issuer DID. No MockServer is started in this mode.
+
+```bash
+./scripts/run-sample-tests.sh --live 5.1.1 5.1.1
+```
+
+The runner reads a private, operator-owned shell configuration (`~/.config/swiyu/sample-tests/registry.env`, or
+`SAMPLE_REGISTRY_ENV`) with permissions `600`. Set `ISSUER_ID`, `DID_SDJWT_VERIFICATION_METHOD`,
+`DID_STATUS_LIST_VERIFICATION_METHOD`, `SDJWT_KEY_FILE`, `STATUS_LIST_KEY_FILE`, `VERIFIER_DID`,
+`DID_VERIFICATION_METHOD`, `SIGNING_KEY_FILE`, `SWIYU_PARTNER_ID`, `ISSUER_CUSTOMER_KEY`,
+`ISSUER_CUSTOMER_SECRET`, `ISSUER_ACCESS_TOKEN`, `ISSUER_REFRESH_TOKEN`, `SWIYU_STATUS_REGISTRY_API_URL`, and
+`SWIYU_STATUS_REGISTRY_TOKEN_URL`. Keep the configuration and PEM files outside the repository.
+
+The first run creates one real Status List; subsequent runs reuse its ID from the private configuration directory.
+The Verifier must report `SUCCESS` and a `VALID` credential status. The live Issuer's PostgreSQL volume is
+preserved between runs to retain the list and the rotated OAuth refresh token. Do not delete this volume or the saved
+Status List ID independently. The bootstrap refresh token is single-use; if the stored token expires, provide a fresh
+one from the API portal. Raw diagnostics are saved only in the private local configuration directory on failure.
+This mode is not enabled in the public scheduled workflow, which continues to run with local fixtures.
 
 The **Docker Compose Sample Smoke Tests** workflow runs one complete Wallet journey daily at 04:00 UTC and on demand.
 It tests only the `:stable` / `:stable` pair, with no image-tag inputs or matrix. The run summary records the sample
