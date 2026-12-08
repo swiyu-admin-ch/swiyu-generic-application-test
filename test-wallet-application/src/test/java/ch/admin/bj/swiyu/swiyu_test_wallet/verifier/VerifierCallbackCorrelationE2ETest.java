@@ -36,7 +36,7 @@ import static org.mockserver.model.HttpRequest.request;
 class VerifierCallbackCorrelationE2ETest extends BaseTest {
 
     @Test
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1710",
             summary = "Callbacks identify independent successful and declined verifications",
             description = """
                     Given three independent Business Verifier requests with their own identifiers.

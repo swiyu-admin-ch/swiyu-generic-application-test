@@ -28,7 +28,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ProtectedDeferredPollingE2ETest extends BaseTest {
 
     @Test
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1705",
             summary = "Protected deferred polling preserves the transaction until the credential is ready",
             description = """
                     Given a protected Wallet collecting a deferred offer that is not ready.

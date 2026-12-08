@@ -14,11 +14,11 @@ spec.loader.exec_module(report)
 
 
 class SampleJUnitReportTest(unittest.TestCase):
-    def create(self, console, exit_code=0, live=True, trusted=False):
+    def create(self, console, exit_code=0, live=True, trusted=False, issuer_tag="5.2.0", verifier_tag="5.2.0"):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "TEST-junit-jupiter.xml"
             status = report.write_report(console, output, "2026-12-08T10:00:00Z", 42, exit_code,
-                                         "5.2.0", "5.2.0", live, trusted)
+                                         issuer_tag, verifier_tag, live, trusted)
             return status, ET.parse(output).getroot(), output.read_text()
 
     def test_success_is_one_xray_test_with_image_metadata(self):
@@ -44,6 +44,23 @@ class SampleJUnitReportTest(unittest.TestCase):
         self.assertEqual(0, status)
         self.assertIn("Sandbox Status List: N/A", suite.findtext("testcase/system-out"))
         self.assertNotIn("Trust Statement", suite.findtext("testcase/system-out"))
+
+    def test_sample_image_tags_are_read_from_rendered_compose(self):
+        console = "\n".join([*report.STEPS.values(),
+                             "Image reference: ghcr.io/swiyu-admin-ch/swiyu-issuer:5.1.2",
+                             "Image reference: ghcr.io/swiyu-admin-ch/swiyu-verifier:5.2.0"])
+        status, suite, _ = self.create(console, issuer_tag="", verifier_tag="")
+        self.assertEqual(0, status)
+        self.assertEqual("5.1.2", suite.find("properties/property[@name='sample.issuer.image_tag']").get("value"))
+        self.assertEqual("5.2.0", suite.find("properties/property[@name='sample.verifier.image_tag']").get("value"))
+
+    def test_unresolved_sample_tag_does_not_prevent_reporting_preflight_failure(self):
+        console = "Failed phase: pair/preflight (exit 1)"
+        status, suite, _ = self.create(console, exit_code=1, issuer_tag="5.1.2", verifier_tag="")
+        self.assertEqual(1, status)
+        self.assertEqual("5.1.2", suite.find("properties/property[@name='sample.issuer.image_tag']").get("value"))
+        self.assertEqual("Unknown", suite.find("properties/property[@name='sample.verifier.image_tag']").get("value"))
+        self.assertIsNotNone(suite.find("testcase/error"))
 
     def test_report_identity_matches_the_existing_junit_test(self):
         root = Path(__file__).resolve().parents[1]

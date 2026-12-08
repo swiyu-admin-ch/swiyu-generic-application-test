@@ -44,7 +44,7 @@ import static org.mockserver.model.HttpResponse.response;
 class StatusPublicationRecoveryE2ETest extends BaseTest {
 
     @Test
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1700",
             summary = "Credential Issuer restores a suspended credential after the status registry recovers",
             description = """
                     Given a genuinely issued credential suspended by the Business Issuer and its published status list.

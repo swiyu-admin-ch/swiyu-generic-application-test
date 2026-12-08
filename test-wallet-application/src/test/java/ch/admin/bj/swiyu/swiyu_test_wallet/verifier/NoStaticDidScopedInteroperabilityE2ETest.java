@@ -48,7 +48,7 @@ import static org.mockserver.model.HttpRequest.request;
 class NoStaticDidScopedInteroperabilityE2ETest extends BaseTest {
 
     @Test
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1707",
             summary = "Verifier without a static DID completes a scoped protected verification using its configured key",
             description = """
                     Given a Verifier deployment without a static VERIFIER_DID but with a configured signing identity

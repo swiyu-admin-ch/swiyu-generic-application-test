@@ -21,10 +21,10 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 [[ $# -le 2 ]] || usage
-export ISSUER_IMAGE_TAG=${1:-${ISSUER_IMAGE_TAG:-stable}}
-export VERIFIER_IMAGE_TAG=${2:-${VERIFIER_IMAGE_TAG:-stable}}
+export ISSUER_IMAGE_TAG=${1:-${ISSUER_IMAGE_TAG:-}}
+export VERIFIER_IMAGE_TAG=${2:-${VERIFIER_IMAGE_TAG:-}}
 for tag in "$ISSUER_IMAGE_TAG" "$VERIFIER_IMAGE_TAG"; do
-    [[ $tag =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || usage
+    [[ -z $tag || $tag =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || usage
 done
 
 scripts_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)

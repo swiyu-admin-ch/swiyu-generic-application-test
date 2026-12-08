@@ -37,7 +37,7 @@ import static org.mockserver.model.HttpResponse.response;
 class VerifierStatusResolutionRecoveryE2ETest extends BaseTest {
 
     @Test
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1716",
             summary = "Verifier completes a new verification after recovering status list availability",
             description = """
                     Given a valid issued Credential on a fresh status list and an otherwise healthy registry.

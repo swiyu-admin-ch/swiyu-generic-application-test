@@ -38,7 +38,7 @@ import static org.mockserver.model.HttpRequest.request;
 class DeferredBusinessNotificationJourneyE2ETest extends BaseTest {
 
     @Test
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1689",
             summary = "Business follows deferred and issued notifications through to the verified result",
             description = """
                     Given an independent deferred credential offer and a Wallet collecting it normally.

@@ -54,7 +54,7 @@ TEST_SUMMARY = "The Wallet collects and presents a Credential using the Compose 
 
 def write_report(console, output, started_at, duration, exit_code, issuer_tag, verifier_tag, live, trusted):
     """Represent the entire Compose journey as one test, including setup and teardown."""
-    if not TAG.fullmatch(issuer_tag) or not TAG.fullmatch(verifier_tag):
+    if any(tag and not TAG.fullmatch(tag) for tag in (issuer_tag, verifier_tag)):
         raise ValueError("Invalid image tag")
     datetime.datetime.strptime(started_at, "%Y-%m-%dT%H:%M:%SZ")
     if duration < 0 or not 0 <= exit_code <= 255:
@@ -86,9 +86,11 @@ def write_report(console, output, started_at, duration, exit_code, issuer_tag, v
     ET.SubElement(properties, "property", name="sample.exit_code", value=str(exit_code))
     for role, tag, service in (("issuer", issuer_tag, "swiyu-issuer-service"),
                                ("verifier", verifier_tag, "verifier-service")):
+        image = re.search(rf"^Image reference: ghcr\.io/swiyu-admin-ch/swiyu-{role}:({TAG.pattern})$", console, re.MULTILINE)
         commit = re.search(rf"^Sample commit: {role} ([0-9a-f]{{40}}) \(blob ([0-9a-f]{{40}})\)$", console, re.MULTILINE)
         digest = re.search(rf"^Image executed: {service} ghcr\.io/swiyu-admin-ch/swiyu-{role}@(sha256:[0-9a-f]{{64}})(?:, |$)", console, re.MULTILINE)
-        for name, value in (("image_tag", tag), ("image_digest", digest.group(1) if digest else "Unknown"),
+        for name, value in (("image_tag", image.group(1) if image else tag or "Unknown"),
+                            ("image_digest", digest.group(1) if digest else "Unknown"),
                             ("sample_commit", commit.group(1) if commit else "Unknown"),
                             ("sample_blob", commit.group(2) if commit else "Unknown")):
             ET.SubElement(properties, "property", name=f"sample.{role}.{name}", value=value)

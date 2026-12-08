@@ -27,7 +27,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class VerificationResultSessionE2ETest extends BaseTest {
 
     @Test
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1709",
             summary = "Interleaved ordinary verifications return their own DCQL business data",
             description = """
                     Given two independent Wallets holding credentials with different synthetic names and two pending

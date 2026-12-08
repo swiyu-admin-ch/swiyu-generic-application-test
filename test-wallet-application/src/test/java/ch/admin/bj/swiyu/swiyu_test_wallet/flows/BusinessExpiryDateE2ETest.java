@@ -38,7 +38,7 @@ class BusinessExpiryDateE2ETest extends BaseTest {
 
     @ParameterizedTest(name = "Business expiry date relative to today: {0} days")
     @ValueSource(ints = {-1, 0, 1})
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1685",
             summary = "Business expiry date remains distinct from technical credential validity",
             description = """
                     Given a technically valid credential whose business expiry_date is yesterday, today or tomorrow.

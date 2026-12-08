@@ -33,7 +33,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class KeycloakProtectedDeferredInteroperabilityE2ETest extends BaseTest {
 
     @Test
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1692",
             summary = "Authenticated businesses complete protected deferred issuance and verification",
             description = """
                     Given both Generic Issuer and Verifier use Keycloak for their Business Management APIs,

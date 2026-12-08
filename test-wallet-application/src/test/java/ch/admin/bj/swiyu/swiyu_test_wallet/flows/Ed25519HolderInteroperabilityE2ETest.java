@@ -43,7 +43,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class Ed25519HolderInteroperabilityE2ETest extends BaseTest {
 
     @Test
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1691",
             summary = "Issuer and Verifier support the same genuinely issued Ed25519 holder binding",
             description = """
                     Given a Credential Issuer and Verifier advertising Ed25519 for the holder proof and KB-JWT.

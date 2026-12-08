@@ -34,7 +34,7 @@ class RefreshRotationInteroperabilityE2ETest extends BaseTest {
 
     @ParameterizedTest(name = "{0}: legitimate protected renewal and verification")
     @EnumSource(value = IssuerVariant.class, names = {"COMPLETE", "NO_REFRESH_TOKEN_ROTATION"})
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1697",
             summary = "Wallet completes legitimate renewal and verification under both supported refresh-token policies",
             description = """
                     Given an Issuer with refresh-token rotation enabled or disabled and a protected Wallet using
