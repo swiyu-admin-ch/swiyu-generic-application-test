@@ -1,14 +1,54 @@
 #!/usr/bin/env bash
 set -euo pipefail
+set +x
+umask 077
 
-if [[ $# -ne 0 ]]; then
-    printf 'Usage: %s (tests stable Issuer and Verifier images with their Compose samples)\n' "$0" >&2
+usage() {
+    printf 'Usage: %s [--env-file <private-file>] [issuer-image-tag] [verifier-image-tag]\n' "$0" >&2
     exit 2
-fi
+}
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --env-file)
+            [[ $# -ge 2 && -f $2 ]] || usage
+            export SAMPLE_REGISTRY_ENV="$2" SAMPLE_LIVE_REGISTRIES=true
+            shift 2 ;;
+        --live) export SAMPLE_LIVE_REGISTRIES=true; shift ;;
+        --*) usage ;;
+        *) break ;;
+    esac
+done
+[[ $# -le 2 ]] || usage
+export ISSUER_IMAGE_TAG=${1:-${ISSUER_IMAGE_TAG:-stable}}
+export VERIFIER_IMAGE_TAG=${2:-${VERIFIER_IMAGE_TAG:-stable}}
+for tag in "$ISSUER_IMAGE_TAG" "$VERIFIER_IMAGE_TAG"; do
+    [[ $tag =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || usage
+done
 
 scripts_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 workspace_dir=$(cd -- "$scripts_dir/../.." && pwd)
+command -v python3 > /dev/null || { printf 'Python 3 is required to generate the local report.\n' >&2; exit 1; }
+report_dir="$workspace_dir/swiyu-generic-application-test/target/sample-results"
+mkdir -p -- "$report_dir"
+report_id=$(date -u +%Y%m%dT%H%M%SZ)-$$
+report_file="$report_dir/$report_id.json"
+console_log=$(mktemp)
+trap 'rm -f -- "$console_log"' EXIT
+started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+started_seconds=$SECONDS
 
-exec "$scripts_dir/test-sample-compose.sh" pair \
+set +e
+"$scripts_dir/test-sample-compose.sh" pair \
     "$workspace_dir/swiyu-issuer/sample.compose.yml" \
-    "$workspace_dir/swiyu-verifier/sample.compose.yml"
+    "$workspace_dir/swiyu-verifier/sample.compose.yml" 2>&1 | tee "$console_log"
+status=${PIPESTATUS[0]}
+set -e
+
+python3 "$scripts_dir/sample-results.py" create \
+    --console "$console_log" --output "$report_file" --started-at "$started_at" \
+    --duration "$((SECONDS - started_seconds))" --exit-code "$status" \
+    --issuer-tag "$ISSUER_IMAGE_TAG" --verifier-tag "$VERIFIER_IMAGE_TAG" \
+    --mode "${SAMPLE_LIVE_REGISTRIES:-false}"
+printf '[Sample report] %s\n' "$report_file"
+exit "$status"

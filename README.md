@@ -151,6 +151,7 @@ editing the checked-out sample files.
 
 ```bash
 ./scripts/run-sample-tests.sh
+./scripts/run-sample-tests.sh 5.1.1 5.1.1
 ```
 
 The Wallet collects one SD-JWT credential through the Pre-Authorized Code Flow, then presents it in a signed DCQL
@@ -161,6 +162,48 @@ the runner prints the failed phase and saves detailed diagnostics under `target/
 The **Docker Compose Sample Smoke Tests** workflow runs one complete Wallet journey daily at 04:00 UTC and on demand.
 It tests only the `:stable` / `:stable` pair, with no image-tag inputs or matrix. The run summary records the sample
 commits, image references, and executed image digests.
+
+### Local sample journey using the Sandbox registries
+
+Run the official samples against real, published Sandbox `did:webvh` identities and the Status Registry without
+TP2.0 onboarding. The Business Verifier explicitly accepts the Issuer DID. No MockServer is started.
+
+```bash
+./scripts/run-sample-tests.sh --env-file "$HOME/.config/swiyu/sample-tests/registry.env" 5.1.1 5.1.1
+```
+
+The private environment file must be outside the repository, owned by the current user, and have permissions `600`.
+It provides `ISSUER_ID`, `DID_SDJWT_VERIFICATION_METHOD`, `DID_STATUS_LIST_VERIFICATION_METHOD`, `SDJWT_KEY_FILE`,
+`STATUS_LIST_KEY_FILE`, `VERIFIER_DID`, `DID_VERIFICATION_METHOD`, `SIGNING_KEY_FILE`, `SWIYU_PARTNER_ID`,
+`ISSUER_CUSTOMER_KEY`, `ISSUER_CUSTOMER_SECRET`, `ISSUER_ACCESS_TOKEN`, `ISSUER_REFRESH_TOKEN`,
+`SWIYU_STATUS_REGISTRY_API_URL`, and `SWIYU_STATUS_REGISTRY_TOKEN_URL`. The key-file variables reference local PEM files.
+The component's shipped `.env` supplies its normal defaults; missing sample configuration is not patched.
+
+The live Issuer database volume and the private Status List ID are retained for subsequent runs. This preserves the
+Status List indexes and the single-use rotating refresh token. Do not remove either independently. Each separate
+environment file gets its own persisted state, so use a stable path and a dedicated issuer API application per identity.
+If the stored refresh token expires, obtain a new bootstrap token from the API self-service portal. The daily public
+GitHub Actions smoke test continues to run with local fixtures.
+
+### Publish a local test result
+
+Each paired run produces a restricted JSON report and a readable Markdown report under `target/sample-results/`,
+including the selected image tags, executed digests, sample revisions, duration, completed milestones, and exit status.
+The report contains no environment file, private keys, tokens, DIDs, status list identifiers, URLs, or raw diagnostics.
+Raw diagnostics for live failures remain in the private local state directory.
+
+Preview the result or publish it intentionally to GitHub Actions:
+
+```bash
+python3 scripts/sample-results.py publish target/sample-results/<run-id>.json --dry-run
+python3 scripts/sample-results.py publish target/sample-results/<run-id>.json
+```
+
+Publishing requires a local `GH_TOKEN` authorized for `Actions: Read and write` on this repository and the
+`Publish local Sample Docker Compose result` workflow on `main`. The workflow only validates and displays the report;
+it neither runs the samples nor needs any swiyu secrets or a GitHub Environment. A failed local test is published as a
+failed workflow result. Alternatively, open that workflow in GitHub Actions, select **Run workflow**, and paste the
+sanitized JSON report into `report_json`. No report is published automatically.
 
 ## Project Structure
 
