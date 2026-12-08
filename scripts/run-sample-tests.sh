@@ -4,7 +4,7 @@ set +x
 umask 077
 
 usage() {
-    printf 'Usage: %s [--env-file <private-file>] [issuer-image-tag] [verifier-image-tag]\n' "$0" >&2
+    printf 'Usage: %s [--trusted] [--sandbox-hosts] [--env-file <private-file>] [issuer-image-tag] [verifier-image-tag]\n' "$0" >&2
     exit 2
 }
 
@@ -15,6 +15,8 @@ while [[ $# -gt 0 ]]; do
             export SAMPLE_REGISTRY_ENV="$2" SAMPLE_LIVE_REGISTRIES=true
             shift 2 ;;
         --live) export SAMPLE_LIVE_REGISTRIES=true; shift ;;
+        --trusted) export SAMPLE_LIVE_REGISTRIES=true SAMPLE_TRUSTED_REGISTRIES=true; shift ;;
+        --sandbox-hosts) export SAMPLE_SANDBOX_HOST_OVERRIDE=true; shift ;;
         --*) usage ;;
         *) break ;;
     esac
@@ -49,6 +51,7 @@ python3 "$scripts_dir/sample-results.py" create \
     --console "$console_log" --output "$report_file" --started-at "$started_at" \
     --duration "$((SECONDS - started_seconds))" --exit-code "$status" \
     --issuer-tag "$ISSUER_IMAGE_TAG" --verifier-tag "$VERIFIER_IMAGE_TAG" \
-    --mode "${SAMPLE_LIVE_REGISTRIES:-false}"
+    --mode "${SAMPLE_LIVE_REGISTRIES:-false}" --trusted "${SAMPLE_TRUSTED_REGISTRIES:-false}" \
+    --sandbox-hosts "${SAMPLE_SANDBOX_HOST_OVERRIDE:-false}"
 printf '[Sample report] %s\n' "$report_file"
 exit "$status"
