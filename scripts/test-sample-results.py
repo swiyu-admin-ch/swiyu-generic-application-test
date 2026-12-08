@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 import os
+import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -93,6 +94,32 @@ class SampleResultsTest(unittest.TestCase):
             self.assertEqual({"report_json"}, set(payload["inputs"]))
             self.assertEqual(report, json.loads(payload["inputs"]["report_json"]))
             self.assertNotIn("test-publishing-token", request.data.decode())
+
+    def test_git_push_selects_only_report_json_paths(self):
+        event = {"before": "a" * 40, "after": "b" * 40}
+        with patch.object(results.subprocess, "run") as run:
+            run.return_value.stdout = "sample-results/test.json\nsample-results/raw.log\nsample-results/private/env.json\n"
+            self.assertEqual(["sample-results/test.json"], results.pushed_reports(event))
+
+    def test_git_export_and_push_report_pass_and_failure(self):
+        original_dir = Path.cwd()
+        with tempfile.TemporaryDirectory() as temp, redirect_stdout(io.StringIO()):
+            try:
+                os.chdir(temp)
+                good = self.create("\n".join(results.STEPS.values()))
+                bad = self.create("Failed phase: pair/wallet-flow (exit 1)", exit_code=1)
+                Path("pass.json").write_text(json.dumps(good))
+                Path("fail.json").write_text(json.dumps(bad))
+                results.export_for_git("pass.json")
+                results.export_for_git("fail.json")
+                paths = ["sample-results/pass-sandbox.json", "sample-results/fail-sandbox.json"]
+                with patch.object(results, "pushed_reports", return_value=paths):
+                    self.assertEqual(1, results.render_pushed_reports({}, "summary.md"))
+                summary = Path("summary.md").read_text()
+                self.assertIn("Result: **PASS**", summary)
+                self.assertIn("Result: **FAIL**", summary)
+            finally:
+                os.chdir(original_dir)
 
 
 if __name__ == "__main__":
