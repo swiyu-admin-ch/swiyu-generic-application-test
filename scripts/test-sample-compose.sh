@@ -32,11 +32,14 @@ fail() {
 [[ $trusted == true || $trusted == false ]] || fail 'Invalid trusted mode'
 if "$trusted" && ! "$live"; then fail 'TP2.0 requires real Sandbox registries'; fi
 if "$live" && [[ $component != pair ]]; then fail 'Real registries require the paired Wallet journey'; fi
-issuer_tag=${ISSUER_IMAGE_TAG:-stable}
-verifier_tag=${VERIFIER_IMAGE_TAG:-stable}
+issuer_tag=${ISSUER_IMAGE_TAG:-}
+verifier_tag=${VERIFIER_IMAGE_TAG:-}
 for tag in "$issuer_tag" "$verifier_tag"; do
-    [[ $tag =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || fail 'Invalid image tag'
+    [[ -z $tag || $tag =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || fail 'Invalid image tag'
 done
+# Empty overrides must not shadow any image tag variables in the shipped .env.
+[[ -n $issuer_tag ]] || unset ISSUER_IMAGE_TAG
+[[ -n $verifier_tag ]] || unset VERIFIER_IMAGE_TAG
 for command in docker curl jq git; do
     command -v "$command" > /dev/null || fail "Required command is missing: $command"
 done
@@ -284,11 +287,13 @@ EOF
     fi
     cat >> "$override" <<EOF
   $service:
-    image: ghcr.io/swiyu-admin-ch/swiyu-$sample_component:$image_tag
     platform: linux/amd64
     ports: !override
       - "127.0.0.1::8080"
 EOF
+    if [[ -n $image_tag ]]; then
+        printf '    image: ghcr.io/swiyu-admin-ch/swiyu-%s:%s\n' "$sample_component" "$image_tag" >> "$override"
+    fi
     if "$live"; then
         cat >> "$override" <<'EOF'
     environment:
