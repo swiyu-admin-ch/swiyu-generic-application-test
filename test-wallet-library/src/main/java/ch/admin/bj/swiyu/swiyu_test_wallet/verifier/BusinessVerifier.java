@@ -7,6 +7,7 @@ import ch.admin.bj.swiyu.gen.verifier.model.*;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.TestPresentationDefinitions;
 import ch.admin.bj.swiyu.swiyu_test_wallet.util.HttpTraceInterceptor;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.client.RestClient;
 
@@ -219,7 +220,14 @@ public class BusinessVerifier {
     }
 
     private void configureApis() {
-        var builder = RestClient.builder();
+        var builder = RestClient.builder().requestInterceptor((request, body, execution) -> {
+            // TODO(EIDOMNI-1658): Temporary until the Verifier restores JSON errors for wildcard Accept.
+            final var accepted = request.getHeaders().getAccept();
+            if (accepted.isEmpty() || accepted.equals(List.of(MediaType.ALL))) {
+                request.getHeaders().setAccept(List.of(MediaType.APPLICATION_JSON));
+            }
+            return execution.execute(request, body);
+        });
         if (traceInterceptor != null) {
             builder = builder.requestInterceptor(traceInterceptor);
         }
