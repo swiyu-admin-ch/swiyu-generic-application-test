@@ -210,10 +210,28 @@ environment file gets its own persisted state, so use a stable path and a dedica
 If the stored refresh token expires, obtain a new bootstrap token from the API self-service portal. The daily public
 GitHub Actions smoke test continues to run with local fixtures.
 
+When both Sandbox DIDs have active TP2.0 Identity Trust Statements, run the trusted variant:
+
+```bash
+./scripts/run-sample-tests.sh --trusted --env-file "$HOME/.config/swiyu/sample-tests/registry.env" 5.2.0 5.2.0
+```
+
+The private configuration additionally provides `VERIFIER_CUSTOMER_KEY`, `VERIFIER_CUSTOMER_SECRET`,
+`VERIFIER_REFRESH_TOKEN`, `SWIYU_TMS_AUTHORING_URL`, and `SWIYU_TMS_OAUTH_TOKEN_URL`. This mode retains the Verifier
+database as well as the Issuer database. The Verifier's rotating TMS token and the registered verification purpose
+can thus be reused. The Wallet validates the signed metadata and Request Object, the Identity Trust Statements and
+their status lists, and the real vqPS. The Verifier must return `SUCCESS`, `VALID`, and trust method
+`TRUST_PROTOCOL_2_0` with `isTrusted=true` without an accepted Issuer DID allowlist.
+
+The default trusted run does not replace the Issuer's registry host allowlist. For a diagnostic run only, add
+`--sandbox-hosts` to explicitly configure the three Sandbox registry hosts. The report labels this override separately
+from the unmodified sample result.
+
 ### Publish a local test result
 
 Each paired run produces a restricted JSON report and a readable Markdown report under `target/sample-results/`,
 including the selected image tags, executed digests, sample revisions, duration, completed milestones, and exit status.
+Trusted runs additionally report the Identity Trust Statement, vqPS and TP2.0 evaluation milestones.
 The report contains no environment file, private keys, tokens, DIDs, status list identifiers, URLs, or raw diagnostics.
 Raw diagnostics for live failures remain in the private local state directory.
 

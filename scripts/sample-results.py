@@ -38,6 +38,18 @@ LABELS = {
     "credential_valid": "Credential status (VALID)",
 }
 SANDBOX_ONLY = {"status_list_available", "credential_valid"}
+TP2_STEPS = {
+    "issuer_identity_trusted": "[OID4VCI] Issuer Identity Trust Statement signature, subject and status are VALID",
+    "verifier_identity_trusted": "[OID4VP] Verifier Identity Trust Statement signature, subject and status are VALID",
+    "vqps_valid": "[OID4VP] Real vqPS signature, scope and registry publication are VALID",
+    "tp2_trust_valid": "[OID4VP] Business Verifier confirms TRUST_PROTOCOL_2_0 and isTrusted=true without allowlist",
+}
+TP2_LABELS = {
+    "issuer_identity_trusted": "Issuer Identity Trust Statement (signature, subject, status)",
+    "verifier_identity_trusted": "Verifier Identity Trust Statement (signature, subject, status)",
+    "vqps_valid": "Verification Query Public Statement (signature, scope, publication)",
+    "tp2_trust_valid": "Issuer trust evaluation (TRUST_PROTOCOL_2_0, no allowlist)",
+}
 
 
 def check(condition):
@@ -55,11 +67,13 @@ def validate(report):
         "schema_version", "started_at", "duration_seconds", "registry_mode", "result",
         "exit_code", "failure_phase", "issuer", "verifier", "steps",
     })
-    check(report["schema_version"] == 1)
+    check(type(report["schema_version"]) is int and report["schema_version"] in (1, 2))
+    trusted = report["schema_version"] == 2
     check(matches(re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z"), report["started_at"]))
     datetime.datetime.strptime(report["started_at"], "%Y-%m-%dT%H:%M:%SZ")
     check(type(report["duration_seconds"]) is int and 0 <= report["duration_seconds"] <= 86400)
-    check(report["registry_mode"] in ("sandbox", "fixtures"))
+    check(report["registry_mode"] in ("sandbox_tp2", "sandbox_tp2_sandbox_hosts") if trusted
+          else report["registry_mode"] in ("sandbox", "fixtures"))
     check(type(report["exit_code"]) is int and 0 <= report["exit_code"] <= 255)
     check(report["result"] == ("PASS" if report["exit_code"] == 0 else "FAIL"))
     check(report["failure_phase"] is None if report["result"] == "PASS" else report["failure_phase"] in PHASES)
@@ -69,7 +83,8 @@ def validate(report):
         check(matches(TAG, component["image_tag"]))
         for key, pattern in (("image_digest", DIGEST), ("sample_commit", COMMIT), ("sample_blob", COMMIT)):
             check(component[key] is None or matches(pattern, component[key]))
-    check(isinstance(report["steps"], dict) and set(report["steps"]) == set(STEPS))
+    expected_steps = set(STEPS) | (set(TP2_STEPS) if trusted else set())
+    check(isinstance(report["steps"], dict) and set(report["steps"]) == expected_steps)
     for step, result in report["steps"].items():
         if report["registry_mode"] == "fixtures" and step in SANDBOX_ONLY:
             check(result is None)
@@ -80,18 +95,21 @@ def validate(report):
     return report
 
 
-def create_report(console, started_at, duration, exit_code, issuer_tag, verifier_tag, live):
+def create_report(console, started_at, duration, exit_code, issuer_tag, verifier_tag, live, trusted=False, sandbox_hosts=False):
     # Only exact, known test-runner milestones and public image/Git identifiers are retained.
     lines = set(console.splitlines())
+    check(not trusted or live)
+    check(not sandbox_hosts or trusted)
+    markers = {**STEPS, **TP2_STEPS} if trusted else STEPS
     report = {
-        "schema_version": 1,
+        "schema_version": 2 if trusted else 1,
         "started_at": started_at,
         "duration_seconds": duration,
-        "registry_mode": "sandbox" if live else "fixtures",
+        "registry_mode": "sandbox_tp2_sandbox_hosts" if sandbox_hosts else "sandbox_tp2" if trusted else "sandbox" if live else "fixtures",
         "result": "PASS" if exit_code == 0 else "FAIL",
         "exit_code": exit_code,
         "failure_phase": None,
-        "steps": {step: None if not live and step in SANDBOX_ONLY else marker in lines for step, marker in STEPS.items()},
+        "steps": {step: None if not live and step in SANDBOX_ONLY else marker in lines for step, marker in markers.items()},
     }
     for role, tag, service in (("issuer", issuer_tag, "swiyu-issuer-service"), ("verifier", verifier_tag, "verifier-service")):
         commit = re.search(rf"^Sample commit: {role} ([0-9a-f]{{40}}) \(blob ([0-9a-f]{{40}})\)$", console, re.MULTILINE)
@@ -113,6 +131,8 @@ def create_report(console, started_at, duration, exit_code, issuer_tag, verifier
 
 def render(report):
     validate(report)
+    trusted = report["registry_mode"] in ("sandbox_tp2", "sandbox_tp2_sandbox_hosts")
+    tp2_result = "validated" if trusted and all(report["steps"][step] for step in TP2_STEPS) else "not completed" if trusted else "not tested"
     lines = [
         "# Local Docker Compose sample result",
         "", "**Result reported by a local execution; GitHub did not execute the sample tests.**", "",
@@ -120,15 +140,18 @@ def render(report):
         f"- Started (UTC): {report['started_at']}",
         f"- Duration: {report['duration_seconds']} s",
         f"- Registries: {report['registry_mode']}",
-        "- TP2.0: not tested", "",
+        f"- TP2.0: {tp2_result}", "",
         "| Component | Image tag | Image digest | Sample commit | Sample blob |",
         "|---|---|---|---|---|",
     ]
+    if report["registry_mode"] == "sandbox_tp2_sandbox_hosts":
+        lines[8:8] = ["- Diagnostic override: Issuer explicitly permits Sandbox registry hosts; not an unmodified sample result."]
     for role in ("issuer", "verifier"):
         c = report[role]
         lines.append(f"| {role.title()} | `{c['image_tag']}` | `{c['image_digest'] or 'Unknown'}` | `{c['sample_commit'] or 'Unknown'}` | `{c['sample_blob'] or 'Unknown'}` |")
     lines.extend(["", "| Step | Result |", "|---|---|"])
-    for step, label in LABELS.items():
+    labels = {**LABELS, **TP2_LABELS} if trusted else LABELS
+    for step, label in labels.items():
         state = report["steps"][step]
         lines.append(f"| {label} | {'N/A' if state is None else 'PASS' if state else 'Not completed'} |")
     if report["failure_phase"]:
@@ -172,6 +195,8 @@ def main():
     create.add_argument("--duration", type=int, required=True)
     create.add_argument("--exit-code", type=int, required=True)
     create.add_argument("--mode", choices=("true", "false"), required=True)
+    create.add_argument("--trusted", choices=("true", "false"), default="false")
+    create.add_argument("--sandbox-hosts", choices=("true", "false"), default="false")
     publication = commands.add_parser("publish")
     publication.add_argument("report")
     publication.add_argument("--dry-run", action="store_true")
@@ -180,7 +205,8 @@ def main():
     try:
         if args.command == "create":
             report = create_report(Path(args.console).read_text(encoding="utf-8", errors="replace"), args.started_at,
-                                   args.duration, args.exit_code, args.issuer_tag, args.verifier_tag, args.mode == "true")
+                                   args.duration, args.exit_code, args.issuer_tag, args.verifier_tag, args.mode == "true",
+                                   args.trusted == "true", args.sandbox_hosts == "true")
             output = Path(args.output)
             output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
             output.with_suffix(".md").write_text(render(report), encoding="utf-8")

@@ -20,6 +20,8 @@ repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 phase=preflight
 compose_started=false
 live=${SAMPLE_LIVE_REGISTRIES:-false}
+trusted=${SAMPLE_TRUSTED_REGISTRIES:-false}
+sandbox_host_override=${SAMPLE_SANDBOX_HOST_OVERRIDE:-false}
 live_lock_acquired=false
 
 fail() {
@@ -28,6 +30,10 @@ fail() {
 }
 
 [[ $live == true || $live == false ]] || fail 'Invalid registry mode'
+[[ $trusted == true || $trusted == false ]] || fail 'Invalid trusted mode'
+[[ $sandbox_host_override == true || $sandbox_host_override == false ]] || fail 'Invalid Sandbox host override'
+if "$sandbox_host_override" && ! "$trusted"; then fail 'The Sandbox host override is only for trusted diagnostic runs'; fi
+if "$trusted" && ! "$live"; then fail 'TP2.0 requires real Sandbox registries'; fi
 if "$live" && [[ $component != pair ]]; then fail 'Real registries require the paired Wallet journey'; fi
 issuer_tag=${ISSUER_IMAGE_TAG:-stable}
 verifier_tag=${VERIFIER_IMAGE_TAG:-stable}
@@ -180,7 +186,25 @@ if "$live"; then
     else
         printf '%s\n' "$identity_hash" > "$live_state_dir/identity.sha"
     fi
-    printf '[Sample flow] Using real Sandbox DID and Status registries (TP2.0 onboarding not required)\n'
+    if "$trusted"; then
+        for name in VERIFIER_CUSTOMER_KEY VERIFIER_CUSTOMER_SECRET VERIFIER_REFRESH_TOKEN SWIYU_TMS_AUTHORING_URL SWIYU_TMS_OAUTH_TOKEN_URL; do
+            [[ -n ${!name:-} ]] || fail "Missing trusted configuration: $name"
+        done
+        [[ ${SWIYU_TMS_AUTHORING_URL%/} == https://trust-reg-api.trust-infra.swiyu-int.admin.ch ]] || fail 'Only the Sandbox TMS is supported'
+        [[ $SWIYU_TMS_OAUTH_TOKEN_URL == "$SWIYU_STATUS_REGISTRY_TOKEN_URL" ]] || fail 'Unexpected TMS token renewal endpoint'
+        verifier_hash=$(printf '%s\n' "$SWIYU_PARTNER_ID" "$VERIFIER_DID" | git hash-object --stdin)
+        if [[ -f "$live_state_dir/verifier-identity.sha" ]]; then
+            [[ $(cat "$live_state_dir/verifier-identity.sha") == "$verifier_hash" ]] || fail 'The Verifier identity does not match its persisted TMS state'
+        else
+            printf '%s\n' "$verifier_hash" > "$live_state_dir/verifier-identity.sha"
+        fi
+        printf '[Sample flow] Using real Sandbox DID, Status and TP2.0 Trust registries\n'
+        if "$sandbox_host_override"; then
+            printf '[Sample flow] Diagnostic: explicit Sandbox registry allowlist for the Issuer\n'
+        fi
+    else
+        printf '[Sample flow] Using real Sandbox DID and Status registries (TP2.0 onboarding not required)\n'
+    fi
 else
     fixtures=$(
         unset ISSUER_ID DID_STATUS_LIST_VERIFICATION_METHOD DID_SDJWT_VERIFICATION_METHOD
@@ -230,6 +254,12 @@ prepare_sample() (
         else
             SIGNING_KEY=$(cat -- "$SIGNING_KEY_FILE")
             export VERIFIER_DID DID_VERIFICATION_METHOD SIGNING_KEY
+            if "$trusted"; then
+                export SWIYU_TMS_AUTHORING_URL SWIYU_TMS_OAUTH_TOKEN_URL
+                export SWIYU_TMS_OAUTH_CLIENT_ID="$VERIFIER_CUSTOMER_KEY"
+                export SWIYU_TMS_OAUTH_CLIENT_SECRET="$VERIFIER_CUSTOMER_SECRET"
+                export SWIYU_TMS_BOOTSTRAP_REFRESH_TOKEN="$VERIFIER_REFRESH_TOKEN"
+            fi
         fi
     else
         for name in "${fixture_variables[@]}"; do
@@ -250,6 +280,15 @@ prepare_sample() (
 services:
   $database:
     ports: !reset []
+EOF
+    if "$trusted" && [[ $sample_component == verifier ]]; then
+        # Preserve rotated TMS tokens and registered vqPS between trusted local runs.
+        cat >> "$override" <<'EOF'
+    volumes:
+      - verifier_db_data:/var/lib/postgresql/data
+EOF
+    fi
+    cat >> "$override" <<EOF
   $service:
     image: ghcr.io/swiyu-admin-ch/swiyu-$sample_component:$image_tag
     platform: linux/amd64
@@ -260,16 +299,46 @@ EOF
         cat >> "$override" <<'EOF'
     environment:
       LOGGING_LEVEL_CH_ADMIN_BJ_SWIYU: INFO
+EOF
+        if "$trusted"; then
+            cat >> "$override" <<'EOF'
+      SWIYU_TRUST_REGISTRY_API_URL: https://trust-reg.trust-infra.swiyu-int.admin.ch
+EOF
+            if "$sandbox_host_override" && [[ $sample_component == issuer ]]; then
+                cat >> "$override" <<'EOF'
+      APPLICATION_ACCEPTED_REGISTRY_HOSTS_0: trust-reg.trust-infra.swiyu-int.admin.ch
+      APPLICATION_ACCEPTED_REGISTRY_HOSTS_1: status-reg.trust-infra.swiyu-int.admin.ch
+      APPLICATION_ACCEPTED_REGISTRY_HOSTS_2: identifier-reg.trust-infra.swiyu-int.admin.ch
+EOF
+            fi
+        else
+            cat >> "$override" <<'EOF'
       SWIYU_TRUST_REGISTRY_API_URL: ""
 EOF
+        fi
         if [[ $sample_component == verifier ]]; then
             cat >> "$override" <<'EOF'
       APPLICATION_ACCEPTED_REGISTRY_HOSTS_0: identifier-reg.trust-infra.swiyu-int.admin.ch
       APPLICATION_ACCEPTED_REGISTRY_HOSTS_1: status-reg.trust-infra.swiyu-int.admin.ch
       ADDITIONAL_AUDIT_INFORMATION_CREDENTIAL_EVALUATION_ENABLED: "true"
+EOF
+            if "$trusted"; then
+                cat >> "$override" <<'EOF'
+      SWIYU_TRUST_ISSUER_DID: did:webvh:QmdVPcfEJgvQAJKEjaTWAhskT1kc59KZQiXNenqHBB7iH5:identifier-reg.trust-infra.swiyu-int.admin.ch:api:v1:did:4c131dc4-ced1-454b-bbd4-9401c7512e37
+      SWIYU_TMS_AUTHORING_URL: ${SWIYU_TMS_AUTHORING_URL}
+      SWIYU_TMS_OAUTH_TOKEN_URL: ${SWIYU_TMS_OAUTH_TOKEN_URL}
+      SWIYU_TMS_OAUTH_CLIENT_ID: ${SWIYU_TMS_OAUTH_CLIENT_ID}
+      SWIYU_TMS_OAUTH_CLIENT_SECRET: ${SWIYU_TMS_OAUTH_CLIENT_SECRET}
+      SWIYU_TMS_BOOTSTRAP_REFRESH_TOKEN: ${SWIYU_TMS_BOOTSTRAP_REFRESH_TOKEN}
+volumes:
+  verifier_db_data:
+EOF
+            else
+                cat >> "$override" <<'EOF'
       SWIYU_TRUST_ISSUER_DID: ""
       SWIYU_TMS_AUTHORING_URL: ""
 EOF
+            fi
         fi
     elif [[ $component == pair && $sample_component == verifier ]]; then
         cat >> "$override" <<'EOF'
@@ -389,6 +458,10 @@ case "$component" in
         flow_options=(-Dsample.live=false)
         if "$live"; then
             flow_options=(-Dsample.live=true -Dsample.status-list-state="$live_state_dir/status-list.id")
+        fi
+        if "$trusted"; then
+            flow_options+=(-Dsample.trusted=true -Dsample.verifier.did="$VERIFIER_DID" \
+                -Dsample.issuer.key.id="$DID_SDJWT_VERIFICATION_METHOD" -Dsample.verifier.key.id="$DID_VERIFICATION_METHOD")
         fi
         (
             cd -- "$repo_root"

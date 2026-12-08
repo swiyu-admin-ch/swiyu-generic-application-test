@@ -17,8 +17,8 @@ spec.loader.exec_module(results)
 
 
 class SampleResultsTest(unittest.TestCase):
-    def create(self, log, exit_code=0, live=True):
-        return results.create_report(log, "2026-12-08T10:00:00Z", 42, exit_code, "5.1.1", "stable", live)
+    def create(self, log, exit_code=0, live=True, trusted=False):
+        return results.create_report(log, "2026-12-08T10:00:00Z", 42, exit_code, "5.1.1", "stable", live, trusted)
 
     def test_report_retains_only_known_milestones(self):
         log = "\n".join(results.STEPS.values()) + "\nAuthorization: Bearer DO_NOT_PUBLISH\n"
@@ -50,6 +50,27 @@ class SampleResultsTest(unittest.TestCase):
     def test_pass_requires_all_applicable_milestones(self):
         with self.assertRaises(ValueError):
             self.create(results.STEPS["issuer_ready"])
+
+    def test_trusted_report_requires_explicit_tp2_evidence(self):
+        log = "\n".join([*results.STEPS.values(), *results.TP2_STEPS.values()])
+        report = self.create(log, trusted=True)
+        self.assertEqual(2, report["schema_version"])
+        self.assertEqual("sandbox_tp2", report["registry_mode"])
+        self.assertIn("TP2.0: validated", results.render(report))
+        self.assertTrue(report["steps"]["tp2_trust_valid"])
+        with self.assertRaises(ValueError):
+            self.create("\n".join(results.STEPS.values()), trusted=True)
+
+    def test_trusted_failure_does_not_claim_tp2_validation(self):
+        report = self.create("\n".join(results.STEPS.values()), exit_code=1, trusted=True)
+        self.assertIn("TP2.0: not completed", results.render(report))
+        self.assertFalse(report["steps"]["tp2_trust_valid"])
+
+    def test_sandbox_allowlist_diagnostic_is_explicit_in_report(self):
+        log = "\n".join([*results.STEPS.values(), *results.TP2_STEPS.values()])
+        report = results.create_report(log, "2026-12-08T10:00:00Z", 42, 0, "5.2.0", "5.2.0", True, True, True)
+        self.assertEqual("sandbox_tp2_sandbox_hosts", report["registry_mode"])
+        self.assertIn("not an unmodified sample result", results.render(report))
 
     def test_dry_run_never_contacts_github(self):
         report = self.create("\n".join(results.STEPS.values()))

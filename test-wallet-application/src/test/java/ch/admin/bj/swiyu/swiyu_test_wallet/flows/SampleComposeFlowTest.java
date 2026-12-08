@@ -7,6 +7,9 @@ import ch.admin.bj.swiyu.gen.issuer.model.StatusList;
 import ch.admin.bj.swiyu.gen.verifier.model.DcqlCredentialDto;
 import ch.admin.bj.swiyu.gen.verifier.model.DcqlCredentialMetaDto;
 import ch.admin.bj.swiyu.gen.verifier.model.DcqlQueryDto;
+import ch.admin.bj.swiyu.gen.verifier.model.RequestObject;
+import ch.admin.bj.swiyu.gen.verifier.model.TrustMethod;
+import ch.admin.bj.swiyu.gen.verifier.model.VerificationPurpose;
 import ch.admin.bj.swiyu.gen.verifier.model.VerificationStatus;
 import ch.admin.bj.swiyu.swiyu_test_wallet.issuer.BusinessIssuer;
 import ch.admin.bj.swiyu.swiyu_test_wallet.issuer.IssuerConfig;
@@ -51,7 +54,7 @@ class SampleComposeFlowTest {
                     Then the Business Issuer reads ISSUED and the Business Verifier reads SUCCESS.
                     Spec: OID4VCI 1.0 §3.5, §§6–8. OID4VP 1.0 §6.1, §§8.3.1 and 8.6.
                     """)
-    void sampleCredential_whenCollectedAndPresented_thenIssuedAndVerified() throws IOException {
+    void sampleCredential_whenCollectedAndPresented_thenIssuedAndVerified() throws Exception {
         // Given
         final var issuerUrl = URI.create(System.getProperty("sample.issuer.url"));
         final var verifierUrl = URI.create(System.getProperty("sample.verifier.url"));
@@ -62,6 +65,15 @@ class SampleComposeFlowTest {
         wallet.setProfile(WalletProfile.swiss());
         final Map<String, Object> claims = Map.of("given_name", "Sample", "family_name", "Test", "birth_date", "1990-01-01");
         final boolean live = Boolean.getBoolean("sample.live");
+        final boolean trusted = Boolean.getBoolean("sample.trusted");
+        final var trust = trusted ? new SampleTrustChecks() : null;
+        final String verifierDid = System.getProperty("sample.verifier.did");
+        if (trusted) {
+            assertThat(live).isTrue();
+            final var signer = trust.signer(issuerDid, System.getProperty("sample.issuer.key.id"));
+            wallet.setTrustedIssuerMetadataSigner(signer);
+            wallet.setTrustedCredentialSigner(signer);
+        }
         final List<String> statusLists = live ? List.of(sandboxStatusList(issuer).getStatusRegistryUrl()) : List.of();
 
         // When the Wallet collects the Credential Offer
@@ -76,6 +88,10 @@ class SampleComposeFlowTest {
 
         log.info("[OID4VCI] Wallet opens the offer, discovers metadata and exchanges the Pre-Authorized Code using DPoP");
         final var issuance = wallet.receiveOfferAndCollectToken(URI.create(offer.getOfferDeeplink()), 1);
+        if (trusted) {
+            trust.verifyIdentity(issuance.getIssuerMetadata().getCredentialIssuerIdentityTrustStatement(), issuerDid);
+            log.info("[OID4VCI] Issuer Identity Trust Statement signature, subject and status are VALID");
+        }
 
         log.info("[OID4VCI] Wallet fetches a nonce and requests one encrypted, holder-bound SD-JWT credential");
         issuance.setCNonce(wallet.collectCNonce(issuance));
@@ -100,17 +116,32 @@ class SampleComposeFlowTest {
                 .claims(List.of(dcqlClaim("family_name")))
                 .requireCryptographicHolderBinding(true)))
                 .credentialSets(null);
-        final var verification = verifier.verificationRequest()
-                .acceptedIssuerDid(issuerDid)
-                .dcqlQuery(query)
-                .jwtSecure()
-                .encrypted()
-                .createManagementResponse();
+        final var verificationBuilder = verifier.verificationRequest().dcqlQuery(query).jwtSecure().encrypted();
+        final String scope = "ch.swiyu.sample-tests.family-name.v1";
+        if (trusted) {
+            verificationBuilder.acceptedIssuerDids(List.of())
+                    .verificationPurpose(new VerificationPurpose().scope(scope)
+                            .purposeName(Map.of("default", "Sample name verification"))
+                            .purposeDescription(Map.of("default", "Validate a synthetic sample credential's family name")));
+            log.info("[OID4VP] Business Verifier requests a real vqPS without an Issuer DID allowlist");
+        } else {
+            verificationBuilder.acceptedIssuerDid(issuerDid);
+        }
+        final var verification = verificationBuilder.createManagementResponse();
         verifier.verifyState(verification.getId(), VerificationStatus.PENDING);
         log.info("[OID4VP] Business Verifier reads PENDING");
 
         log.info("[OID4VP] Wallet opens the verification link and fetches the signed Request Object");
-        final var request = wallet.getVerificationRequestObject(verification.getVerificationDeeplink());
+        final RequestObject request;
+        if (trusted) {
+            final var signer = trust.signer(verifierDid, System.getProperty("sample.verifier.key.id"));
+            request = wallet.getVerifiedVerificationRequest(verification.getVerificationDeeplink(), signer).request();
+            wallet.setTrustConfig(trust.verifyVerifierStatements(request, verifierDid, scope));
+            log.info("[OID4VP] Verifier Identity Trust Statement signature, subject and status are VALID");
+            log.info("[OID4VP] Real vqPS signature, scope and registry publication are VALID");
+        } else {
+            request = wallet.getVerificationRequestObject(verification.getVerificationDeeplink());
+        }
         log.info("[OID4VP] Wallet sends an encrypted presentation of the collected credential with key binding");
         final var presentation = issuance.createSelectiveDisclosurePresentationForSdJwtIndex(0, request);
         wallet.respondToVerification(request, presentation);
@@ -124,6 +155,14 @@ class SampleComposeFlowTest {
         if (live) {
             assertEvaluation(result, "sample", true, VALID);
             log.info("[OID4VP] Business Verifier confirms VALID using the Sandbox Status Registry");
+        }
+        if (trusted) {
+            assertThat(result.getCredentialEvaluation().get("sample")).singleElement().satisfies(evaluation -> {
+                assertThat(evaluation.getTrustMarkers()).isNotNull();
+                assertThat(evaluation.getTrustMarkers().getIsTrusted()).isTrue();
+                assertThat(evaluation.getTrustMarkers().getTrustMethod()).isEqualTo(TrustMethod.TRUST_PROTOCOL_2_0);
+            });
+            log.info("[OID4VP] Business Verifier confirms TRUST_PROTOCOL_2_0 and isTrusted=true without allowlist");
         }
     }
 
