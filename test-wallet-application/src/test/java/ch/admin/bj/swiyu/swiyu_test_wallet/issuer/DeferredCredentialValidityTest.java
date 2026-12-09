@@ -67,8 +67,10 @@ class DeferredCredentialValidityTest extends BaseTest {
             final Instant initialValidFrom, final Instant initialValidUntil) throws ParseException, InterruptedException {
         // Given
         final Instant todayUtc = Instant.now().truncatedTo(ChronoUnit.DAYS);
-        final Instant updatedValidFrom = todayUtc.minus(2, ChronoUnit.DAYS).plus(10, ChronoUnit.HOURS);
-        final Instant updatedValidUntil = todayUtc.plus(7, ChronoUnit.DAYS).plus(15, ChronoUnit.HOURS);
+        final Instant firstValidFrom = todayUtc.minus(2, ChronoUnit.DAYS).plus(10, ChronoUnit.HOURS);
+        final Instant firstValidUntil = todayUtc.plus(7, ChronoUnit.DAYS).plus(15, ChronoUnit.HOURS);
+        final Instant updatedValidFrom = firstValidFrom.plus(1, ChronoUnit.DAYS);
+        final Instant updatedValidUntil = firstValidUntil.plus(2, ChronoUnit.DAYS);
         final var initialClaims = CredentialSubjectFixtures.mandatoryClaimsEmployeeProfile();
         final var updatedClaims = CredentialSubjectFixtures.mandatoryClaimsEmployeeProfile();
         updatedClaims.put(CredentialSubjectFixtures.TEXT_MANDATORY_CLAIM_KEY, "Updated employee name");
@@ -90,12 +92,52 @@ class DeferredCredentialValidityTest extends BaseTest {
                 .isNotNull();
         issuerManager.verifyStatus(offer.getManagementId(), CredentialStatusType.DEFERRED);
 
-        // When
-        final var update = issuerManager.updateCredentialForDeferredFlowV2(offer.getManagementId(), Map.of(
-                "deferred_offer_ready", true,
+        // When: both validity dates and subject data are updated while issuance remains deferred
+        final var firstUpdate = issuerManager.updateCredentialForDeferredFlowV2(offer.getManagementId(), Map.of(
+                "deferred_offer_ready", false,
                 "credential_subject_data", updatedClaims,
-                "credential_valid_from", updatedValidFrom.toString(),
-                "credential_valid_until", updatedValidUntil.toString()));
+                "credential_valid_from", firstValidFrom.toString(),
+                "credential_valid_until", firstValidUntil.toString()));
+        assertThat(firstUpdate.getStatus())
+                .isEqualTo(CredentialStatusType.DEFERRED);
+        final var firstOffer = issuerManager.getCredentialOfferById(offer.getManagementId(), offer.getOfferId());
+        assertThat(firstOffer.getCredentialValidFrom())
+                .isEqualTo(firstValidFrom);
+        assertThat(firstOffer.getCredentialValidUntil())
+                .isEqualTo(firstValidUntil);
+
+        // Update the start date only; an explicit null preserves the end date.
+        final Map<String, Object> startUpdate = new HashMap<>();
+        startUpdate.put("deferred_offer_ready", false);
+        startUpdate.put("credential_valid_from", updatedValidFrom.toString());
+        startUpdate.put("credential_valid_until", null);
+        assertThat(issuerManager.updateCredentialForDeferredFlowV2(offer.getManagementId(), startUpdate).getStatus())
+                .isEqualTo(CredentialStatusType.DEFERRED);
+        final var offerAfterStartUpdate = issuerManager.getCredentialOfferById(offer.getManagementId(), offer.getOfferId());
+        assertThat(offerAfterStartUpdate.getCredentialValidFrom())
+                .isEqualTo(updatedValidFrom);
+        assertThat(offerAfterStartUpdate.getCredentialValidUntil())
+                .isEqualTo(firstValidUntil);
+
+        // Update the end date only; an explicit null preserves the start date.
+        final Map<String, Object> endUpdate = new HashMap<>();
+        endUpdate.put("deferred_offer_ready", false);
+        endUpdate.put("credential_valid_from", null);
+        endUpdate.put("credential_valid_until", updatedValidUntil.toString());
+        assertThat(issuerManager.updateCredentialForDeferredFlowV2(offer.getManagementId(), endUpdate).getStatus())
+                .isEqualTo(CredentialStatusType.DEFERRED);
+        final var offerAfterEndUpdate = issuerManager.getCredentialOfferById(offer.getManagementId(), offer.getOfferId());
+        assertThat(offerAfterEndUpdate.getCredentialValidFrom())
+                .isEqualTo(updatedValidFrom);
+        assertThat(offerAfterEndUpdate.getCredentialValidUntil())
+                .isEqualTo(updatedValidUntil);
+
+        // Mark the offer READY without replacing either validity date.
+        final Map<String, Object> readyUpdate = new HashMap<>();
+        readyUpdate.put("deferred_offer_ready", true);
+        readyUpdate.put("credential_valid_from", null);
+        readyUpdate.put("credential_valid_until", null);
+        final var update = issuerManager.updateCredentialForDeferredFlowV2(offer.getManagementId(), readyUpdate);
 
         // Then
         assertThat(update.getStatus())
