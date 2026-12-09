@@ -8,6 +8,7 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.BaseTest;
 import ch.admin.bj.swiyu.swiyu_test_wallet.CompleteEnvironmentTestConfiguration;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialConfigurationFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialSubjectFixtures;
+import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.api_error.ApiErrorAssert;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.credential_response.CredentialResponseAssert;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.sdjwt.SdJwtBatchAssert;
@@ -20,6 +21,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.web.client.HttpClientErrorException;
 
 import java.text.ParseException;
 import java.time.Instant;
@@ -33,12 +35,19 @@ import java.util.stream.Stream;
 
 import static ch.admin.bj.swiyu.swiyu_test_wallet.util.PathSupport.toUri;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 @SpringBootTest
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @Import(CompleteEnvironmentTestConfiguration.class)
 @UseWallet(dpop = true, encryption = true)
 class DeferredCredentialValidityTest extends BaseTest {
+
+    private static final String VALID_FROM = "credential_valid_from";
+    private static final String VALID_UNTIL = "credential_valid_until";
+    private static final Instant TODAY_UTC = Instant.now().truncatedTo(ChronoUnit.DAYS);
+    private static final Instant INITIAL_VALID_FROM = TODAY_UTC.plus(2, ChronoUnit.DAYS);
+    private static final Instant INITIAL_VALID_UNTIL = TODAY_UTC.plus(30, ChronoUnit.DAYS);
 
     private static Stream<Arguments> initialValidityDates() {
         final Instant todayUtc = Instant.now().truncatedTo(ChronoUnit.DAYS);
@@ -165,5 +174,90 @@ class DeferredCredentialValidityTest extends BaseTest {
                     .as("exp in the issued SD-JWT VC")
                     .isEqualTo(Date.from(expectedExpiration));
         }
+    }
+
+    private static Stream<Arguments> invalidValidityUpdates() {
+        final String validFrom = TODAY_UTC.plus(5, ChronoUnit.DAYS).toString();
+        final String earlierValidUntil = TODAY_UTC.plus(3, ChronoUnit.DAYS).toString();
+        return Stream.of(
+                Arguments.of("validity period already expired", true,
+                        Map.of(VALID_FROM, TODAY_UTC.minus(7, ChronoUnit.DAYS).toString(),
+                                VALID_UNTIL, TODAY_UTC.minus(1, ChronoUnit.DAYS).toString())),
+                Arguments.of("valid from after valid until", true,
+                        Map.of(VALID_FROM, validFrom, VALID_UNTIL, earlierValidUntil)),
+                Arguments.of("valid from after stored valid until", true,
+                        Map.of(VALID_FROM, INITIAL_VALID_UNTIL.plus(1, ChronoUnit.DAYS).toString())),
+                Arguments.of("valid until before stored valid from", true,
+                        Map.of(VALID_UNTIL, INITIAL_VALID_FROM.minus(1, ChronoUnit.DAYS).toString())),
+                Arguments.of("reversed validity without marking ready", false,
+                        Map.of(VALID_FROM, validFrom, VALID_UNTIL, earlierValidUntil)));
+    }
+
+    @ParameterizedTest(name = "EIDOMNI-1721 — {0}")
+    @MethodSource("invalidValidityUpdates")
+    @XrayTest(
+            key = "EIDOMNI-1721",
+            summary = "Credential Issuer rejects invalid deferred credential validity updates",
+            description = """
+                    Given a Wallet holding a deferred transaction for an offer with existing validity dates.
+                    When the Business Issuer patches the offer with an expired validity period
+                    or a validity start after the effective validity end.
+                    Then the Credential Issuer answers HTTP 400, preserves both original validity dates,
+                    and the Wallet's transaction remains deferred.
+                    Spec: EIDOMNI-1540 (Issuer Management API), OID4VCI 1.0 §9.2, RFC 7519 §4.1.4 and §4.1.5.
+                    """)
+    @Tag(ReportingTags.EDGE_CASE)
+    @Tag(ReportingTags.UCI_C3_UPDATE_THE_STATUS_OF_AN_OFFER_OR_VC)
+    @Tag(ReportingTags.UCI_I1_ISSUING_VERIFIABLE_CREDENTIALS)
+    @Tag(ReportingTags.UCI_I1B_CREATE_DEFERRED_VERIFIABLE_CREDENTIALS)
+    void deferredOffer_whenValidityUpdateIsInvalid_thenRejectedWithoutChangingOffer(
+            final String scenario, final boolean ready, final Map<String, Object> invalidDates) throws InterruptedException {
+        // Given
+        final var request = new CreateCredentialOfferRequest()
+                .metadataCredentialSupportedId(List.of(CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT))
+                .credentialMetadata(new CredentialOfferMetadataDto().deferred(true))
+                .credentialSubjectData(CredentialSubjectFixtures.mandatoryClaimsEmployeeProfile())
+                .statusLists(List.of(getCurrentStatusList().getStatusRegistryUrl()))
+                .credentialValidFrom(INITIAL_VALID_FROM)
+                .credentialValidUntil(INITIAL_VALID_UNTIL);
+        final var offer = issuerManager.createCredential(request);
+        final var entry = wallet.collectTransactionIdFromDeferredOffer(toUri(offer.getOfferDeeplink()));
+        final var deferredResponse = entry.getCredentialResponse();
+        final var transactionId = entry.getTransactionId();
+        CredentialResponseAssert.assertThat(deferredResponse)
+                .hasCode(202)
+                .hasInterval()
+                .hasTransactionId(transactionId);
+        issuerManager.verifyStatus(offer.getManagementId(), CredentialStatusType.DEFERRED);
+        final var originalOffer = issuerManager.getCredentialOfferById(offer.getManagementId(), offer.getOfferId());
+        assertThat(originalOffer.getCredentialValidFrom())
+                .isEqualTo(INITIAL_VALID_FROM);
+        assertThat(originalOffer.getCredentialValidUntil())
+                .isEqualTo(INITIAL_VALID_UNTIL);
+
+        final Map<String, Object> update = new HashMap<>(invalidDates);
+        update.put("deferred_offer_ready", ready);
+
+        // When
+        final var error = assertThrows(HttpClientErrorException.class,
+                () -> issuerManager.updateCredentialForDeferredFlowV2(offer.getManagementId(), update),
+                scenario);
+
+        // Then
+        ApiErrorAssert.assertThat(error)
+                .hasStatus(400);
+        issuerManager.verifyStatus(offer.getManagementId(), CredentialStatusType.DEFERRED);
+        final var unchangedOffer = issuerManager.getCredentialOfferById(offer.getManagementId(), offer.getOfferId());
+        assertThat(unchangedOffer.getCredentialValidFrom())
+                .isEqualTo(originalOffer.getCredentialValidFrom());
+        assertThat(unchangedOffer.getCredentialValidUntil())
+                .isEqualTo(originalOffer.getCredentialValidUntil());
+
+        TimeUnit.SECONDS.sleep(deferredResponse.getBody().get("interval").getAsLong());
+        CredentialResponseAssert.assertThat(wallet.getCredentialFromTransactionId(entry))
+                .hasCode(202)
+                .hasTransactionId(transactionId);
+        assertThat(entry.getIssuedCredentials())
+                .isEmpty();
     }
 }
