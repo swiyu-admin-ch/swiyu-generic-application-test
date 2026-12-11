@@ -26,7 +26,6 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.TrustedWalletSigner;
 import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.google.gson.JsonParser;
-import com.nimbusds.jose.jwk.ECKey;
 import com.nimbusds.jose.crypto.ECDSAVerifier;
 import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jwt.SignedJWT;
@@ -36,6 +35,7 @@ import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -74,21 +74,24 @@ class VerifierHSMTest extends BaseTest {
     @Autowired
     private VerifierRuntimeFactory verifierRuntimeFactory;
 
-    @Test
+    @ParameterizedTest(name = "{0} Request Object signing")
+    @EnumSource(NativeSoftHsmKey.Algorithm.class)
     @XrayTest(
             key = "EIDOMNI-XXX",
-            summary = "Verifier signs a Swiss Request Object with its non-exportable ES256 HSM key",
+            summary = "Verifier signs a Swiss Request Object with its configured non-exportable HSM key",
             description = """
-                    Given a Verifier whose DID publishes the public key of its native, non-exportable ES256 signing key.
+                    Given a Verifier whose DID publishes the public key of its non-exportable ES256 or Ed25519 signing key.
                     When the Wallet retrieves the original signed Request Object and submits a bound encrypted presentation.
                     Then the Wallet verifies the JAR against the expected DID key before responding, and verification reaches SUCCESS.
-                    Spec: OID4VP 1.0 sections 5.9.3 and 8.6, Swiss verification profile section 5, RFC 9101 section 6.
+                    Spec: OID4VP 1.0 sections 5.9.3 and 8.6, Swiss verification profile section 5, RFC 9101 section 6,
+                    RFC 9864 section 2.2 for the Ed25519 algorithm identifier.
                     """)
     @Tag(ReportingTags.HAPPY_PATH)
     @Tag(ReportingTags.TEST_HSM)
     @Tag(ReportingTags.UCV_O1_REQUEST_VERIFICATION_OBJECT)
     @Tag(ReportingTags.UCV_O1A_CREATE_SIGNED_REQUEST_OBJECT)
-    void signedRequestObject_whenNativeEs256KeyIsConfigured_thenWalletVerifiesAndResponds() throws Exception {
+    void signedRequestObject_whenNativeHsmKeyIsConfigured_thenWalletVerifiesAndResponds(
+            final NativeSoftHsmKey.Algorithm algorithm) throws Exception {
         // Given
         wallet.setProfile(WalletProfile.swiss());
         final var claims = CredentialSubjectFixtures.completeEmployeeProfile();
@@ -99,7 +102,7 @@ class VerifierHSMTest extends BaseTest {
         assertThat(verifierUser.getExitCode())
                 .as("Read the Verifier UID for the shared SoftHSM token volume")
                 .isZero();
-        try (var key = NativeSoftHsmKey.provision(supportServices.softHsm(), NativeSoftHsmKey.Algorithm.ES256,
+        try (var key = NativeSoftHsmKey.provision(supportServices.softHsm(), algorithm,
                 verifierUser.getStdout().strip())) {
             final var verifier = startVerifierWithNativeKey(key);
             final var container = verifier.container();
@@ -251,7 +254,7 @@ class VerifierHSMTest extends BaseTest {
                 .isEqualTo(overridden);
         assertThat(isSignedByHsmKey(jwt, DEFAULT_HSM_KEY_ID))
                 .isEqualTo(!overridden);
-        assertThat(jwt.verify(new ECDSAVerifier(signingKeyFromDidLog(expectedDidLog, expectedKid))))
+        assertThat(jwt.verify(new ECDSAVerifier(signingKeyFromDidLog(expectedDidLog, expectedKid).toECKey())))
                 .as("The public key advertised by the selected DID must verify the HSM signature")
                 .isTrue();
 
@@ -366,13 +369,13 @@ class VerifierHSMTest extends BaseTest {
                 .isFalse();
     }
 
-    private ECKey signingKeyFromDidLog(final String didLog, final String keyId) throws ParseException {
+    private JWK signingKeyFromDidLog(final String didLog, final String keyId) throws ParseException {
         final var methods = JsonParser.parseString(didLog).getAsJsonObject()
                 .getAsJsonObject("state").getAsJsonArray("verificationMethod");
         for (var method : methods) {
             final var candidate = method.getAsJsonObject();
             if (keyId.equals(candidate.get("id").getAsString())) {
-                return JWK.parse(candidate.getAsJsonObject("publicKeyJwk").toString()).toECKey();
+                return JWK.parse(candidate.getAsJsonObject("publicKeyJwk").toString());
             }
         }
         throw new IllegalArgumentException("No public verification method published for " + keyId);
