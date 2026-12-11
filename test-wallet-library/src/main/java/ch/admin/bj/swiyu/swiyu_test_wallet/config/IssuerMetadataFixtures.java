@@ -66,6 +66,30 @@ public class IssuerMetadataFixtures {
         }
     }
 
+    /** Isolated metadata advertises the configured credential signing algorithm, without changing wallet proof algorithms. */
+    @SuppressWarnings("PMD.AvoidUsingOctalValues")
+    public static MountableFile credentialSigningMetadata(final String algorithm) {
+        try (InputStream metadata = IssuerMetadataFixtures.class.getResourceAsStream("/" + STANDARD_METADATA)) {
+            if (metadata == null) {
+                throw new IllegalStateException("Missing issuer metadata fixture: " + STANDARD_METADATA);
+            }
+            final JsonObject root;
+            try (InputStreamReader reader = new InputStreamReader(metadata, StandardCharsets.UTF_8)) {
+                root = JsonParser.parseReader(reader).getAsJsonObject();
+            }
+            final JsonArray signingAlgorithms = new JsonArray();
+            signingAlgorithms.add(algorithm);
+            root.getAsJsonObject("credential_configurations_supported").asMap().values().forEach(configuration ->
+                    configuration.getAsJsonObject().add("credential_signing_alg_values_supported", signingAlgorithms));
+            final Path generatedMetadata = Files.createTempFile("issuer-credential-signing-metadata-", ".json");
+            Files.writeString(generatedMetadata, root.toString(), StandardCharsets.UTF_8);
+            generatedMetadata.toFile().deleteOnExit();
+            return MountableFile.forHostPath(generatedMetadata, 0444);
+        } catch (IOException exception) {
+            throw new IllegalStateException("Failed to build credential signing metadata", exception);
+        }
+    }
+
     /**
      * Isolated business-test metadata: two real credential types rather than two configuration IDs for one VCT.
      * The standard fixture is intentionally unchanged.

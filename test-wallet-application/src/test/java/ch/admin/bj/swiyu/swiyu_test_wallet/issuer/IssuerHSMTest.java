@@ -14,14 +14,22 @@ import ch.admin.bj.swiyu.gen.verifier.model.VerificationStatus;
 import ch.admin.bj.swiyu.swiyu_test_wallet.BaseTest;
 import ch.admin.bj.swiyu.swiyu_test_wallet.CompleteEnvironmentTestConfiguration;
 import ch.admin.bj.swiyu.swiyu_test_wallet.config.HSMConfig;
+import ch.admin.bj.swiyu.swiyu_test_wallet.config.IssuerMetadataFixtures;
+import ch.admin.bj.swiyu.swiyu_test_wallet.environment.EnvironmentSupportServices;
+import ch.admin.bj.swiyu.swiyu_test_wallet.environment.IssuerHandle;
+import ch.admin.bj.swiyu.swiyu_test_wallet.environment.IssuerRuntimeFactory;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.IssuerVariant;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.UseIssuers;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialConfigurationFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialSubjectFixtures;
+import ch.admin.bj.swiyu.swiyu_test_wallet.identity.DidLogUtil;
+import ch.admin.bj.swiyu.swiyu_test_wallet.mock.MockServices;
+import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.hsm.NativeSoftHsmKey;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.sdjwt.SdJwtBatchAssert;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.WalletBatchEntry;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.WalletProfile;
+import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.TrustedWalletSigner;
 import ch.admin.bj.swiyu.swiyu_test_wallet.util.SwiyuDeeplink;
 import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JWSAlgorithm;
@@ -29,6 +37,7 @@ import com.google.gson.JsonParser;
 import com.nimbusds.jose.jwk.ECKey;
 import com.nimbusds.jose.crypto.ECDSAVerifier;
 import com.nimbusds.jose.jwk.JWK;
+import com.nimbusds.jose.util.JSONObjectUtils;
 import com.nimbusds.jwt.SignedJWT;
 import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.Disabled;
@@ -37,9 +46,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockserver.model.HttpRequest;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
@@ -52,6 +64,7 @@ import org.testcontainers.utility.MountableFile;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.text.ParseException;
 import java.time.Instant;
 import java.util.Base64;
@@ -85,6 +98,106 @@ class IssuerHSMTest extends BaseTest {
     private static final String INITIAL_HSM_KEY_ID = "01";
     private static final String ROTATED_HSM_KEY_ID = "02";
     private static final String HSM_KEY_PIN = "1234";
+
+    @Autowired
+    private EnvironmentSupportServices supportServices;
+
+    @Autowired
+    private IssuerRuntimeFactory issuerRuntimeFactory;
+
+    @ParameterizedTest(name = "{1} credential and metadata signing")
+    @CsvSource({"ES256, ES256", "ED25519, Ed25519"})
+    @XrayTest(
+            key = "EIDOMNI-XXX",
+            summary = "Credential Issuer signs metadata and a holder-bound credential with the selected native HSM key",
+            description = """
+                    Given a non-exportable ES256 or Ed25519 credential signing key in SoftHSM, published in the Issuer DID,
+                    and a separate ES256 status-list key.
+                    When the Wallet requests signed metadata and collects a credential from the real Issuer via OID4VCI.
+                    Then both original artifacts verify with the selected public key and absolute kid, the advertised
+                    credential-signing algorithm matches, and the Business Issuer reports ISSUED.
+                    Spec: OID4VCI 1.0 sections 8.3 and 12.2.3, Swiss anchor profile JWT Validation, RFC 9864 section 2.2
+                    for the Ed25519 algorithm-agility case.
+                    """)
+    @Tag(ReportingTags.HAPPY_PATH)
+    @Tag(ReportingTags.TEST_HSM)
+    @Tag(ReportingTags.UCI_M1_PROVIDE_METADATA_RELATED_TO_VCS)
+    @Tag(ReportingTags.UCI_I1A_CREATE_VERIFIABLE_CREDENTIALS)
+    void credentialIssuance_whenNativeHsmKeyIsSelected_thenMetadataAndCredentialUseThatKey(
+            final NativeSoftHsmKey.Algorithm nativeAlgorithm, final String signingAlgorithm) throws Exception {
+        // Given: the credential key stays in SoftHSM; the fixture provides only public verification material.
+        final var defaultIssuer = currentIssuer;
+        try (var key = provisionNativeKey(nativeAlgorithm)) {
+            final var statusKey = signingKeyFromDidLog(issuerConfig.getIssuerDidLog(), issuerConfig.getIssuerAuthKeyId());
+            final var issuer = startIssuerWithHsmKeys(key.publicJwk(), key.alias(), statusKey, ROTATED_HSM_KEY_ID,
+                    IssuerMetadataFixtures.credentialSigningMetadata(signingAlgorithm));
+            final var container = issuer.container();
+            try (container) {
+                useIssuer(issuer);
+                mockServices.registerTp2Routes(mockServerClient, issuerConfig, verifierConfig, trustConfig);
+                final var trustedSigner = new TrustedWalletSigner(issuerConfig.getIssuerAssertKeyId(), key.publicJwk());
+                wallet.setProfile(WalletProfile.swiss().withSignedMetadataPreferred(true));
+                wallet.setTrustedIssuerMetadataSigner(trustedSigner);
+                wallet.setTrustedCredentialSigner(trustedSigner);
+                final String configurationId = CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT;
+                final var claims = CredentialSubjectFixtures.completeEmployeeProfile();
+                final var offer = issuerManager.createCredentialOffer(configurationId, claims);
+
+                // When: the Wallet checks the actual signed metadata and credential before using them.
+                final var entry = wallet.collectOffer(toUri(offer.getOfferDeeplink()), 1);
+
+                // Then
+                assertThat(entry.getIssuerMetadata().getCredentialConfigurationsSupported().get(configurationId)
+                        .getCredentialSigningAlgValuesSupported())
+                        .containsExactly(signingAlgorithm);
+                SdJwtBatchAssert.assertThat(entry.getIssuedCredentials())
+                        .hasBatchSize(1)
+                        .allHaveExactlyInAnyOrderDisclosures(claims);
+                final var credential = SignedJWT.parse(entry.getVerifiableCredential(0).split("~", 2)[0]);
+                assertThat(credential.getHeader().getAlgorithm().getName())
+                        .isEqualTo(signingAlgorithm);
+                assertThat(credential.getHeader().getKeyID())
+                        .isEqualTo(issuerConfig.getIssuerAssertKeyId());
+                issuerManager.verifyStatus(offer.getManagementId(), CredentialStatusType.ISSUED);
+            } finally {
+                useIssuer(defaultIssuer);
+                mockServices.registerTp2Routes(mockServerClient, defaultIssuer.config(), verifierConfig, trustConfig);
+            }
+        }
+    }
+
+    private NativeSoftHsmKey provisionNativeKey(final NativeSoftHsmKey.Algorithm algorithm)
+            throws IOException, GeneralSecurityException, InterruptedException {
+        final var issuerUser = currentIssuer.container().execInContainer("id", "-u");
+        assertThat(issuerUser.getExitCode())
+                .as("Read the Issuer UID for the shared SoftHSM token volume")
+                .isZero();
+        return NativeSoftHsmKey.provision(supportServices.softHsm(), algorithm, issuerUser.getStdout().strip());
+    }
+
+    private IssuerHandle startIssuerWithHsmKeys(final JWK credentialKey, final String credentialAlias,
+                                               final JWK statusKey, final String statusAlias,
+                                               final MountableFile metadata) {
+        final var runtimeId = UUID.randomUUID();
+        final var registryEntry = URI.create("https://%s/api/v1/did/%s".formatted(MockServices.MOCKSERVER_HOST, runtimeId));
+        final String didLog = DidLogUtil.createDidLog(statusKey, credentialKey, registryEntry);
+        final String did = DidLogUtil.getDidFromDidLog(didLog);
+        final var identity = IssuerConfig.builder()
+                .issuerRegistryEntry(registryEntry.toString())
+                .issuerDid(did)
+                .issuerDidLog(didLog)
+                .issuerAssertKeyId(did + "#assert-key-01")
+                .issuerAuthKeyId(did + "#auth-key-01")
+                .swiyuPartnerId(UUID.randomUUID().toString())
+                .mockServerUri(issuerConfig.getMockServerUri())
+                .build();
+        final var image = IssuerVariant.HSM.imageConfig(issuerImageConfig);
+        image.setSurname("native_hsm_" + runtimeId.toString().replace("-", ""));
+        image.setHsmKeyId(credentialAlias);
+        image.setHsmStatusKeyId(statusAlias);
+        return issuerRuntimeFactory.start(new IssuerRuntimeFactory.StartRequest(IssuerVariant.HSM, identity, image,
+                image.getBaseImage() + ":" + image.getImageTag(), metadata, null));
+    }
 
     @Test
     @XrayTest(
@@ -454,36 +567,59 @@ class IssuerHSMTest extends BaseTest {
                 .isFalse();
     }
 
-    @Test
+    @ParameterizedTest(name = "{0} status-list signing")
+    @EnumSource(NativeSoftHsmKey.Algorithm.class)
     @XrayTest(
             key = "EIDOMNI-1425",
-            summary = "Credential Issuer signs a default status list with the HSM key advertised by its kid",
+            summary = "Credential Issuer signs and republishes a status list with its default native HSM status key",
             description = """
-                    Given a Credential Issuer with separate default HSM keys for Credentials and status lists.
-                    When the Business Issuer creates a status list without configuration_override.
-                    Then the registry receives a token signed by the configured status key matching the advertised kid.
-                    Spec: Swiss VC profile, Token Status List section 5.1; Swiss anchor profile, JWT Validation.
+                    Given separate credential and status keys in the Issuer DID, with a non-exportable ES256 or Ed25519 status key.
+                    When the Business Issuer creates and republishes a status list without a configuration override.
+                    Then both original JWTs sent to the Status Registry verify with the configured status key,
+                    have the expected kid, type, profile and expiry, and describe a status list at the original URI.
+                    Spec: Token Status List draft 20 section 5.1; Swiss VC profile section 5.1; Swiss anchor profile, JWT Validation.
                     """)
     @Tag(ReportingTags.HAPPY_PATH)
     @Tag(ReportingTags.TEST_HSM)
     @Tag(ReportingTags.UCI_S1_CREATE_STATUS_LIST)
-    void statusListCreation_whenNoOverrideIsProvided_thenDefaultStatusKeyMatchesItsKid() throws Exception {
-        // Given / When
-        final StatusList statusList = issuerManager.createStatusList(10000, 2);
-        await().untilAsserted(() -> assertThat(countStatusRegistryUpdates(statusList))
-                .isPositive());
-        final SignedJWT jwt = parsePublishedStatusListJwt(lastStatusRegistryUpdate(statusList));
+    void statusListPublication_whenNativeHsmStatusKeyIsConfigured_thenSignsWithDidKey(
+            final NativeSoftHsmKey.Algorithm algorithm) throws Exception {
+        // Given
+        final var credentialKey = signingKeyFromDidLog(issuerConfig.getIssuerDidLog(), issuerConfig.getIssuerAssertKeyId());
+        try (var statusKey = provisionNativeKey(algorithm)) {
+            final var issuer = startIssuerWithHsmKeys(credentialKey, INITIAL_HSM_KEY_ID, statusKey.publicJwk(),
+                    statusKey.alias(), null);
+            final var container = issuer.container();
+            try (container) {
+                final var signer = new TrustedWalletSigner(issuer.config().getIssuerAuthKeyId(), statusKey.publicJwk());
+                final var statusList = issuer.manager().createStatusList(10000, 2);
+                await().untilAsserted(() -> assertThat(countStatusRegistryUpdates(statusList)).isPositive());
+                verifyPublishedStatusList(statusList, signer);
+                final int previousPublications = countStatusRegistryUpdates(statusList);
 
-        // Then
-        assertThat(jwt.getHeader().getKeyID())
-                .isEqualTo(issuerConfig.getIssuerAuthKeyId());
-        assertThat(isSignedByHsmKey(jwt, ROTATED_HSM_KEY_ID))
-                .isTrue();
-        assertThat(isSignedByHsmKey(jwt, INITIAL_HSM_KEY_ID))
-                .isFalse();
-        assertThat(jwt.verify(new ECDSAVerifier(signingKeyFromDidLog(
-                issuerConfig.getIssuerDidLog(), issuerConfig.getIssuerAuthKeyId()))))
-                .isTrue();
+                // When
+                issuer.manager().updateStatusListRegistryEntry(statusList.getId(), new StatusListUpdate());
+
+                // Then: verify the new original PUT, not a JWT regenerated by the mock registry's GET.
+                await().untilAsserted(() -> assertThat(countStatusRegistryUpdates(statusList))
+                        .isGreaterThan(previousPublications));
+                verifyPublishedStatusList(statusList, signer);
+            }
+        }
+    }
+
+    private void verifyPublishedStatusList(final StatusList statusList, final TrustedWalletSigner signer)
+            throws ParseException {
+        final var published = parsePublishedStatusListJwt(lastStatusRegistryUpdate(statusList));
+        final var verified = signer.verify(published.serialize(), "statuslist+jwt", "swiss-profile-vc:1.0.0");
+        final var claims = verified.getJWTClaimsSet();
+        assertThat(claims.getSubject()).isEqualTo(statusList.getStatusRegistryUrl());
+        assertThat(claims.getIssueTime()).isNotNull();
+        assertThat(claims.getExpirationTime()).isNotNull();
+        final var payload = claims.getJSONObjectClaim("status_list");
+        assertThat(payload).isNotNull();
+        assertThat(JSONObjectUtils.getInt(payload, "bits")).isEqualTo(2);
+        assertThat(JSONObjectUtils.getString(payload, "lst")).isNotBlank();
     }
 
     @Test

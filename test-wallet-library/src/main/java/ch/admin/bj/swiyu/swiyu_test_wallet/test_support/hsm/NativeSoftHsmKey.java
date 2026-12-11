@@ -59,21 +59,27 @@ public final class NativeSoftHsmKey implements AutoCloseable {
     private static final String PUBLIC_KEY_PEM_HEADER = "-----BEGIN PUBLIC KEY-----";
 
     private final GenericContainer<?> container;
+    private final String tokenUser;
     private final String keyAlias = UUID.randomUUID().toString().replace("-", "");
     private final String filePrefix = "/tmp/swiyu-native-hsm-" + keyAlias;
     private final List<String> tokenObjects = new ArrayList<>();
     private X509Certificate storedCertificate;
     private boolean temporaryFilesPresent;
 
-    private NativeSoftHsmKey(final GenericContainer<?> container) {
+    private NativeSoftHsmKey(final GenericContainer<?> container, final String tokenUser) {
         this.container = container;
+        this.tokenUser = tokenUser;
     }
 
-    /** Provisions a non-exportable signing key and matching X.509 certificate under one unique PKCS#11 id. */
+    /**
+     * Provisions a non-exportable signing key and matching X.509 certificate under one unique PKCS#11 id.
+     * Use the consuming component's UID: SoftHSM creates owner-only files in the shared token volume.
+     */
     @SuppressWarnings("PMD.AvoidCatchingGenericException") // Clean up partially provisioned objects on container errors too.
-    public static NativeSoftHsmKey provision(final GenericContainer<?> container, final Algorithm algorithm)
+    public static NativeSoftHsmKey provision(final GenericContainer<?> container, final Algorithm algorithm,
+                                            final String tokenUser)
             throws IOException, GeneralSecurityException, InterruptedException {
-        final var key = new NativeSoftHsmKey(container);
+        final var key = new NativeSoftHsmKey(container, tokenUser);
         try {
             key.provisionKeyAndCertificate(algorithm);
             key.removeTemporaryFiles();
@@ -103,9 +109,13 @@ public final class NativeSoftHsmKey implements AutoCloseable {
 
     private void provisionKeyAndCertificate(final Algorithm algorithm)
             throws IOException, GeneralSecurityException, InterruptedException {
-        execute("--keypairgen", "--key-type", algorithm.keyType, "--usage-sign", "--label", keyAlias);
+        final String generatedKeyPair = execute(
+                "--keypairgen", "--key-type", algorithm.keyType, "--usage-sign", "--label", keyAlias);
         tokenObjects.add("privkey");
         tokenObjects.add("pubkey");
+        if (!generatedKeyPair.contains("never extractable")) {
+            throw new GeneralSecurityException("Expected a private key generated as non-exportable in SoftHSM");
+        }
 
         temporaryFilesPresent = true;
         execute("--read-object", "--type", "pubkey", "--output-file", filePrefix + ".pub");
@@ -167,15 +177,16 @@ public final class NativeSoftHsmKey implements AutoCloseable {
                 : exported);
     }
 
-    private void execute(final String... operation) throws IOException, InterruptedException {
+    private String execute(final String... operation) throws IOException, InterruptedException {
         final var args = new ArrayList<>(List.of("/usr/local/bin/pkcs11-tool", "--module", HSMConfig.LIB_PATH,
                 "--token-label", TOKEN_LABEL, "--login", "--pin", "env:HSM_USER_PIN", "--id", keyAlias));
         args.addAll(List.of(operation));
-        final var result = container.execInContainer(args.toArray(String[]::new));
+        final var result = container.execInContainerWithUser(tokenUser, args.toArray(String[]::new));
         if (result.getExitCode() != 0) {
             throw new IOException("SoftHSM %s failed (exit %d): %s"
                     .formatted(operation[0], result.getExitCode(), result.getStderr().strip()));
         }
+        return result.getStdout();
     }
 
     private void removeTemporaryFiles() throws IOException, InterruptedException {
