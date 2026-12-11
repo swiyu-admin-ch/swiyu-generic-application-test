@@ -7,13 +7,22 @@ import ch.admin.bj.swiyu.gen.verifier.model.RequestObject;
 import ch.admin.bj.swiyu.gen.verifier.model.VerificationStatus;
 import ch.admin.bj.swiyu.swiyu_test_wallet.BaseTest;
 import ch.admin.bj.swiyu.swiyu_test_wallet.CompleteEnvironmentTestConfiguration;
+import ch.admin.bj.swiyu.swiyu_test_wallet.config.VerifierConfig;
+import ch.admin.bj.swiyu.swiyu_test_wallet.environment.EnvironmentSupportServices;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.IssuerVariant;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.UseIssuers;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.UseVerifiers;
+import ch.admin.bj.swiyu.swiyu_test_wallet.environment.VerifierHandle;
+import ch.admin.bj.swiyu.swiyu_test_wallet.environment.VerifierRuntimeFactory;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.VerifierVariant;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialConfigurationFixtures;
+import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialSubjectFixtures;
+import ch.admin.bj.swiyu.swiyu_test_wallet.identity.DidLogUtil;
+import ch.admin.bj.swiyu.swiyu_test_wallet.mock.MockServices;
+import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.hsm.NativeSoftHsmKey;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.WalletProfile;
+import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.TrustedWalletSigner;
 import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.google.gson.JsonParser;
@@ -27,15 +36,18 @@ import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.web.client.RestClientResponseException;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.text.ParseException;
 import java.util.List;
+import java.util.UUID;
 
 import static ch.admin.bj.swiyu.swiyu_test_wallet.util.PathSupport.toUri;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -55,6 +67,84 @@ class VerifierHSMTest extends BaseTest {
 
     private static final String DEFAULT_HSM_KEY_ID = "01";
     private static final String OVERRIDE_HSM_KEY_ID = "02";
+
+    @Autowired
+    private EnvironmentSupportServices supportServices;
+
+    @Autowired
+    private VerifierRuntimeFactory verifierRuntimeFactory;
+
+    @Test
+    @XrayTest(
+            key = "EIDOMNI-XXX",
+            summary = "Verifier signs a Swiss Request Object with its non-exportable ES256 HSM key",
+            description = """
+                    Given a Verifier whose DID publishes the public key of its native, non-exportable ES256 signing key.
+                    When the Wallet retrieves the original signed Request Object and submits a bound encrypted presentation.
+                    Then the Wallet verifies the JAR against the expected DID key before responding, and verification reaches SUCCESS.
+                    Spec: OID4VP 1.0 sections 5.9.3 and 8.6, Swiss verification profile section 5, RFC 9101 section 6.
+                    """)
+    @Tag(ReportingTags.HAPPY_PATH)
+    @Tag(ReportingTags.TEST_HSM)
+    @Tag(ReportingTags.UCV_O1_REQUEST_VERIFICATION_OBJECT)
+    @Tag(ReportingTags.UCV_O1A_CREATE_SIGNED_REQUEST_OBJECT)
+    void signedRequestObject_whenNativeEs256KeyIsConfigured_thenWalletVerifiesAndResponds() throws Exception {
+        // Given
+        wallet.setProfile(WalletProfile.swiss());
+        final var claims = CredentialSubjectFixtures.completeEmployeeProfile();
+        final var offer = issuerManager.createCredentialOffer(CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT, claims);
+        final var entry = wallet.collectOffer(toUri(offer.getOfferDeeplink()), 1);
+        final var defaultVerifier = currentVerifier;
+        final var verifierUser = defaultVerifier.container().execInContainer("id", "-u");
+        assertThat(verifierUser.getExitCode())
+                .as("Read the Verifier UID for the shared SoftHSM token volume")
+                .isZero();
+        try (var key = NativeSoftHsmKey.provision(supportServices.softHsm(), NativeSoftHsmKey.Algorithm.ES256,
+                verifierUser.getStdout().strip())) {
+            final var verifier = startVerifierWithNativeKey(key);
+            final var container = verifier.container();
+            try (container) {
+                useVerifier(verifier);
+                final var signer = new TrustedWalletSigner(verifierConfig.getVerifierAuthKeyId(),
+                        signingKeyFromDidLog(verifierConfig.getVerifierDidLog(), verifierConfig.getVerifierAuthKeyId()));
+                final var verification = verifierManager.verificationRequest()
+                        .acceptedIssuerDid(issuerConfig.getIssuerDid())
+                        .withDCQL().jwtSecure().encrypted()
+                        .createManagementResponse();
+
+                // When: use only the verified Request Object for disclosure selection and holder binding.
+                final var request = wallet.getVerifiedVerificationRequest(verification.getVerificationDeeplink(), signer);
+                final var presentation = wallet.createMatchingPresentation(request, entry.heldCredentials());
+
+                // Then
+                assertThat(wallet.respondToVerifiedRequest(request, presentation).getStatusCode().is2xxSuccessful())
+                        .isTrue();
+                verifierManager.verifyState(verification.getId(), VerificationStatus.SUCCESS);
+            } finally {
+                useVerifier(defaultVerifier);
+            }
+        }
+    }
+
+    private VerifierHandle startVerifierWithNativeKey(final NativeSoftHsmKey key) throws ParseException {
+        final var registryEntry = URI.create("https://%s/api/v1/did/%s".formatted(MockServices.MOCKSERVER_HOST, UUID.randomUUID()));
+        final var assertionKey = signingKeyFromDidLog(verifierConfig.getVerifierDidLog(),
+                verifierConfig.getVerifierDid() + "#assert-key-01");
+        final var didLog = DidLogUtil.createDidLog(key.publicJwk(), assertionKey, registryEntry);
+        final var did = DidLogUtil.getDidFromDidLog(didLog);
+        final var identity = VerifierConfig.builder()
+                .mockServerUri(verifierConfig.getMockServerUri())
+                .verifierDid(did)
+                .verifierDidLog(didLog)
+                .verifierAuthKeyId(did + "#auth-key-01")
+                .verifierAuthKeyPemString("")
+                .build();
+        final var image = VerifierVariant.HSM.imageConfig(verifierImageConfig);
+        image.setSurname("native_hsm_" + key.alias());
+        image.setHsmKeyId(key.alias());
+        return verifierRuntimeFactory.start(new VerifierRuntimeFactory.StartRequest(VerifierVariant.HSM, identity, image,
+                image.getBaseImage() + ":" + image.getImageTag(), null));
+    }
 
     @Test
     @XrayTest(
