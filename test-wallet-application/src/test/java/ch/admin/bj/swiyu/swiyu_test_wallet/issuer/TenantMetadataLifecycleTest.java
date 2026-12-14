@@ -110,7 +110,6 @@ class TenantMetadataLifecycleTest extends BaseTest {
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCI_M1_PROVIDE_METADATA_RELATED_TO_VCS)
     @Tag(ReportingTags.UCI_W1_EXPOSE_OPENID_WELL_KNOWN_ENDPOINTS)
-    @Disabled("Historical EIDOMNI-1323 policy. EIDOMNI-1651 now retires revoked tenants.")
     void signedMetadata_whenOfferBecomesTerminal_thenRetirementPolicyPreservesTheFamily(
             final String lifecycle, final String expectedOfferStatus, final boolean retired) throws Exception {
         // Given: the same tenant and signing key work before the terminal transition.

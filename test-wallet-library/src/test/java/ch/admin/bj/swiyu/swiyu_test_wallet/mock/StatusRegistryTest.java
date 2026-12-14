@@ -68,6 +68,31 @@ class StatusRegistryTest {
     }
 
     @Test
+    void statusListToken_whenOriginalRequested_thenOnlyServesTheLatestIssuerUploadForThatList() throws Exception {
+        final String listId = id();
+        final String otherId = id();
+        final String initial = publishedToken(issuer, 2, "initial");
+        final String updated = publishedToken(issuer, 2, "updated");
+        registry.onStatusListCreated(issuer.getSwiyuPartnerId(), listId);
+        registry.onStatusListCreated(otherIssuer.getSwiyuPartnerId(), otherId);
+        registry.serveOriginalToken("https://mockserver:1080/api/v1/statuslist/" + listId + ".jwt");
+        assertThat(registry.statusListToken(listId))
+                .isEmpty();
+        assertThat(verifies(registry.statusListToken(otherId).orElseThrow(), otherIssuer))
+                .isTrue();
+
+        registry.onStatusListPublished(listId, initial);
+        assertThat(registry.statusListToken(listId))
+                .contains(initial);
+        registry.onStatusListPublished(listId, updated);
+        assertThat(registry.statusListToken(listId))
+                .contains(updated);
+        registry.resetFaults();
+        assertThat(registry.statusListToken(listId).orElseThrow())
+                .isNotEqualTo(updated);
+    }
+
+    @Test
     void statusListToken_whenNoIssuerOwnsTheList_thenIsEmptyInsteadOfAListSignedByAnotherIssuer() {
         assertThat(registry.statusListToken(id()))
                 .isEmpty();

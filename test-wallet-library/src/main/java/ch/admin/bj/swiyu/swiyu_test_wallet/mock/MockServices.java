@@ -188,4 +188,9 @@ public class MockServices {
     public void setCurrentStatusList(final String issuerDid, final String statusList) {
         statusRegistry.setCurrent(issuerDid, statusList);
     }
+
+    /** Serve the latest accepted JWT from the Issuer unchanged, including its original signature and key id. */
+    public void serveOriginalStatusListToken(final String statusListUri) {
+        statusRegistry.serveOriginalToken(statusListUri);
+    }
 }

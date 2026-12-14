@@ -23,6 +23,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -33,7 +34,8 @@ import static org.springframework.http.HttpHeaders.CONTENT_TYPE;
 /**
  * The Status Registry of the Base Registry: creates status list entries, receives the lists the Credential Issuer publishes
  * (PUT), and serves them as Status List Tokens ({@code application/statuslist+jwt}, Token Status List draft 20 §5, Swiss VC
- * profile). The mock signs the served token itself with the key of the issuer the list belongs to.
+ * profile). Tests can request the Issuer's original signed token for a particular list. By default the mock
+ * signs a fresh token with the owner's key to support expiry and signature fault injection.
  *
  * <p>It serves both update endpoints of the Status Registry: v1 (deprecated, no conformity check) and v2 (Swiss profile
  * conformity enforced, see {@link SwissStatusListConformity}). Creating an entry and reading a list exist in v1 only. A
@@ -55,13 +57,13 @@ final class StatusRegistry {
 
     private final RegisteredActors actors;
 
-    /** What a Credential Issuer published for a status list: the {@code bits} and the {@code lst} of its Status List Token. */
-    private record PublishedStatusList(int bits, String compressedStatuses) {
+    private record PublishedStatusList(int bits, String compressedStatuses, String compactJwt) {
     }
 
-    private static final PublishedStatusList EMPTY_LIST = new PublishedStatusList(2, DEFAULT_COMPRESSED_STATUSES);
+    private static final PublishedStatusList EMPTY_LIST = new PublishedStatusList(2, DEFAULT_COMPRESSED_STATUSES, null);
 
     private final Map<String, PublishedStatusList> publishedStatusLists = new ConcurrentHashMap<>();
+    private final Set<String> originalTokenLists = ConcurrentHashMap.newKeySet();
     private final Map<String, String> statusListsByIssuerDid = new ConcurrentHashMap<>();
     private final Map<String, String> issuerDidByStatusListId = new ConcurrentHashMap<>();
     private volatile String currentStatusList = "";
@@ -95,6 +97,7 @@ final class StatusRegistry {
     }
 
     void resetFaults() {
+        originalTokenLists.clear();
         disableUpdateError();
         disableCorruptSignature();
         disableExpiredToken();
@@ -129,7 +132,11 @@ final class StatusRegistry {
         actors.issuerByPartnerId(businessId).ifPresent(issuer -> issuerOwns(statusListId, issuer.getIssuerDid()));
     }
 
-    /** The Credential Issuer published a Status List Token for {@code statusListId}: keep its {@code bits} and {@code lst}. */
+    void serveOriginalToken(final String statusListUri) {
+        originalTokenLists.add(extractStatusListIdFromPath(statusListUri));
+    }
+
+    /** Retain the original signed JWT alongside its decoded status list. */
     void onStatusListPublished(final String statusListId, final String statusListTokenJwt) {
         final PublishedStatusList published = parsePublished(statusListTokenJwt);
         if (published != null && statusListId != null) {
@@ -146,7 +153,9 @@ final class StatusRegistry {
         if (issuerDid == null) {
             return Optional.empty();
         }
-        return actors.issuer(issuerDid).map(issuer -> signedStatusListToken(statusListId, issuer));
+        return actors.issuer(issuerDid).map(issuer -> originalTokenLists.contains(statusListId)
+                ? publishedStatusLists.getOrDefault(statusListId, EMPTY_LIST).compactJwt()
+                : signedStatusListToken(statusListId, issuer));
     }
 
     void setCurrent(final String issuerDid, final String statusList) {
@@ -338,12 +347,14 @@ final class StatusRegistry {
                 return null;
             }
 
-            final SignedJWT jwt = SignedJWT.parse(compactJwt(jwtBody));
+            final String compact = compactJwt(jwtBody);
+            final SignedJWT jwt = SignedJWT.parse(compact);
             final Map<String, Object> claims = jwt.getJWTClaimsSet().getClaims();
 
             if (claims.get("status_list") instanceof Map<?, ?> statusListClaim && statusListClaim.get("lst") instanceof String lst) {
                 final Object bits = statusListClaim.get("bits");
-                return new PublishedStatusList(bits == null ? EMPTY_LIST.bits() : Integer.parseInt(bits.toString()), lst);
+                return new PublishedStatusList(bits == null ? EMPTY_LIST.bits() : Integer.parseInt(bits.toString()),
+                        lst, compact);
             }
         } catch (ParseException | NumberFormatException e) {
             return null;
