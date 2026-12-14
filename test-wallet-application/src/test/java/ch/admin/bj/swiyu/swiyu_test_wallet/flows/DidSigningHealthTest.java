@@ -16,6 +16,7 @@ import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.ResponseEntity;
 import org.testcontainers.containers.GenericContainer;
 import tools.jackson.databind.JsonNode;
 
@@ -51,7 +52,6 @@ class DidSigningHealthTest extends BaseTest {
     }
 
     @Test
-    @Disabled("Bug ticket : EIDOMNI-1729")
     @XrayTest(key = "EIDOMNI-XXX",
             summary = "Credential Issuer verifies its Ed25519 credential and status signing keys",
             description = """
@@ -77,22 +77,29 @@ class DidSigningHealthTest extends BaseTest {
                 .withEnv("REGISTRY_HEALTH_CHECKS_ENABLED", "true")) {
             issuer.start();
 
-            // When
-            final var sdJwt = signingCheck(issuer, "issuer", "sdJwtSigningKey");
-            final var status = signingCheck(issuer, "issuer", "statusListSigningKey");
+            // When the scheduled checks run, the Issuer health endpoint reports both keys and the aggregate status.
+            await().alias("Issuer " + algorithm + " health").atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
+                final var response = readHealth(issuer, "issuer");
+                final var health = response.getBody();
+                assertThat(health).isNotNull();
+                final var sdJwt = health.path("details").path("sdJwtSigningKey");
+                final var status = health.path("details").path("statusListSigningKey");
 
-            // Then
-            assertSoftly(softly -> {
-                softly.assertThat(sdJwt.path("signingKeyVerificationMethod").asString(""))
-                        .isEqualTo(identity.getIssuerAssertKeyId());
-                softly.assertThat(sdJwt.has("error") || sdJwt.has("failedDids"))
-                        .as("Issuer %s SD-JWT signing key check %s", algorithm, sdJwt)
-                        .isFalse();
-                softly.assertThat(status.path("signingKeyVerificationMethod").asString(""))
-                        .isEqualTo(identity.getIssuerAuthKeyId());
-                softly.assertThat(status.has("error") || status.has("failedDids"))
-                        .as("Issuer %s status list signing key check %s", algorithm, status)
-                        .isFalse();
+                // Then
+                assertSoftly(softly -> {
+                    softly.assertThat(response.getStatusCode().value()).isEqualTo(200);
+                    softly.assertThat(health.path("status").asString("")).isEqualTo("UP");
+                    softly.assertThat(sdJwt.path("signingKeyVerificationMethod").asString(""))
+                            .isEqualTo(identity.getIssuerAssertKeyId());
+                    softly.assertThat(sdJwt.has("error") || sdJwt.has("failedDids"))
+                            .as("Issuer %s SD-JWT signing key check %s", algorithm, sdJwt)
+                            .isFalse();
+                    softly.assertThat(status.path("signingKeyVerificationMethod").asString(""))
+                            .isEqualTo(identity.getIssuerAuthKeyId());
+                    softly.assertThat(status.has("error") || status.has("failedDids"))
+                            .as("Issuer %s status list signing key check %s", algorithm, status)
+                            .isFalse();
+                });
             });
         }
     }
@@ -151,13 +158,16 @@ class DidSigningHealthTest extends BaseTest {
     }
 
     private JsonNode signingCheck(final GenericContainer<?> container, final String component, final String check) {
+        return await().alias(component + " " + check).atMost(Duration.ofSeconds(20)).until(
+                () -> readHealth(container, component).getBody().path("details").path(check),
+                result -> result.has("lastExecution"));
+    }
+
+    private ResponseEntity<JsonNode> readHealth(final GenericContainer<?> container, final String component) {
         final String endpoint = "http://%s:%d/actuator/health/%s".formatted(
                 container.getHost(), container.getMappedPort(8080), component);
-        // A component with a failed check returns HTTP 503. Inspect the individual signing result in either case.
-        return await().alias(component + " " + check).atMost(Duration.ofSeconds(20)).until(
-                () -> restClient.get().uri(endpoint).retrieve()
-                        .onStatus(status -> status.value() == 503, (request, response) -> { })
-                        .body(JsonNode.class).path("details").path(check),
-                result -> result.has("lastExecution"));
+        return restClient.get().uri(endpoint).retrieve()
+                .onStatus(status -> status.value() == 503, (request, response) -> { })
+                .toEntity(JsonNode.class);
     }
 }

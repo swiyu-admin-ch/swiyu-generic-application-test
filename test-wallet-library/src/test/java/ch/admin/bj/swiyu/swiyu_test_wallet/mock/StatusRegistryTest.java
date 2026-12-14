@@ -12,6 +12,7 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.net.URI;
 import java.text.ParseException;
@@ -20,6 +21,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockserver.model.HttpRequest.request;
 
 /**
  * The Status Registry mock is the oracle for every status test, so its own behavior is checked here without MockServer:
@@ -29,6 +31,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * format), Swiss VC profile (`typ` `statuslist+jwt`, `exp` and an absolute `kid`).
  */
 class StatusRegistryTest {
+
+    private static final String ENTRIES_PATH = "/api/v1/status/business-entities/%s/status-list-entries/";
+    private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private StatusRegistry registry;
     private IssuerConfig issuer;
@@ -127,6 +132,60 @@ class StatusRegistryTest {
 
         assertThat(registry.statusListToken(listId))
                 .isEmpty();
+    }
+
+    @Test
+    void statusListEntries_whenRegisteredPartnerHasNoEntries_thenReturnsAnEmptyPage() {
+        registry.onStatusListCreated(otherIssuer.getSwiyuPartnerId(), id());
+
+        final var response = registry.statusListEntriesResponse(request()
+                .withPath(ENTRIES_PATH.formatted(issuer.getSwiyuPartnerId()))
+                .withQueryStringParameter("page", "0")
+                .withQueryStringParameter("size", "1"));
+
+        assertThat(response.getStatusCode()).isEqualTo(200);
+        final var body = JSON.readTree(response.getBodyAsString());
+        assertThat(body.path("content")).isEmpty();
+        assertThat(body.path("totalElements").asInt(-1)).isZero();
+        assertThat(body.path("totalPages").asInt(-1)).isZero();
+        assertThat(body.path("size").asInt()).isEqualTo(1);
+        assertThat(body.path("empty").asBoolean()).isTrue();
+    }
+
+    @Test
+    void statusListEntries_whenPartnerHasMultipleEntries_thenReturnsOnlyTheRequestedPageOfItsOwnEntries() {
+        final String first = "00000000-0000-4000-8000-000000000001";
+        final String second = "00000000-0000-4000-8000-000000000002";
+        registry.onStatusListCreated(issuer.getSwiyuPartnerId(), first);
+        registry.onStatusListCreated(issuer.getSwiyuPartnerId(), second);
+        registry.onStatusListCreated(otherIssuer.getSwiyuPartnerId(), id());
+
+        final var response = registry.statusListEntriesResponse(request()
+                .withPath(ENTRIES_PATH.formatted(issuer.getSwiyuPartnerId()))
+                .withQueryStringParameter("page", "1")
+                .withQueryStringParameter("size", "1")
+                .withQueryStringParameter("sort", "id,asc"));
+
+        assertThat(response.getStatusCode()).isEqualTo(200);
+        final var body = JSON.readTree(response.getBodyAsString());
+        assertThat(body.path("totalElements").asInt()).isEqualTo(2);
+        assertThat(body.path("totalPages").asInt()).isEqualTo(2);
+        assertThat(body.path("last").asBoolean()).isTrue();
+        final var content = body.path("content");
+        assertThat(content).hasSize(1);
+        final var entry = content.get(0);
+        assertThat(entry.path("id").asString()).isEqualTo(second);
+        assertThat(Instant.parse(entry.path("updatedAt").asString()))
+                .isEqualTo(Instant.parse(entry.path("createdAt").asString()));
+    }
+
+    @Test
+    void statusListEntries_whenPartnerIsUnknown_thenAccessIsDenied() {
+        registry.onStatusListCreated(issuer.getSwiyuPartnerId(), id());
+
+        final var response = registry.statusListEntriesResponse(request().withPath(ENTRIES_PATH.formatted(id())));
+
+        assertThat(response.getStatusCode()).isEqualTo(403);
     }
 
     @Test
