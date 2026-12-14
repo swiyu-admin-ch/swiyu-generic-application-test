@@ -6,14 +6,12 @@ import ch.admin.bj.swiyu.gen.verifier.model.RequestObject;
 import ch.admin.bj.swiyu.gen.verifier.model.VerificationPurpose;
 import ch.admin.bj.swiyu.gen.verifier.model.VerificationStatus;
 import ch.admin.bj.swiyu.swiyu_test_wallet.BaseTest;
-import ch.admin.bj.swiyu.swiyu_test_wallet.config.ImageTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.IssuerVariant;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.UseIssuers;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.UseVerifiers;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.VerifierVariant;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialConfigurationFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialSubjectFixtures;
-import ch.admin.bj.swiyu.swiyu_test_wallet.junit.DisableIfImageTag;
 import ch.admin.bj.swiyu.swiyu_test_wallet.mock.tp2.Tp2TrustStatementRouteSupport;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.util.JsonConverter;
@@ -43,8 +41,6 @@ import static org.mockserver.model.HttpRequest.request;
 @UseIssuers(IssuerVariant.COMPLETE)
 @UseVerifiers(VerifierVariant.NO_STATIC_DID)
 @UseWallet(dpop = true, encryption = true, signedMetadata = true)
-@DisableIfImageTag(verifier = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-        reason = "Requires TP2 registration and per-request verifier identity support")
 class NoStaticDidScopedInteroperabilityE2ETest extends BaseTest {
 
     @Test

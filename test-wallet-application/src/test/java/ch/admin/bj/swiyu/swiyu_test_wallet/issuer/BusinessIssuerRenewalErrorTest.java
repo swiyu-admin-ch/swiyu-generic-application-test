@@ -5,12 +5,10 @@ import ch.admin.bj.swiyu.gen.issuer.model.CredentialStatusType;
 import ch.admin.bj.swiyu.gen.issuer.model.WebhookCallback;
 import ch.admin.bj.swiyu.swiyu_test_wallet.BaseTest;
 import ch.admin.bj.swiyu.swiyu_test_wallet.CompleteEnvironmentTestConfiguration;
-import ch.admin.bj.swiyu.swiyu_test_wallet.config.ImageTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.IssuerVariant;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.UseIssuers;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialConfigurationFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialSubjectFixtures;
-import ch.admin.bj.swiyu.swiyu_test_wallet.junit.DisableIfImageTag;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.UseWallet;
 import org.junit.jupiter.api.Tag;
@@ -76,8 +74,6 @@ class BusinessIssuerRenewalErrorTest extends BaseTest {
                     Spec: EIDOMNI-1344 supplied Arc42 error-handling decision (log levels and HTTP status propagation);
                     Swiss issuance profile section 14.5; OID4VCI 1.0 section 8.3.1.2 (error body and no encryption).
                     """)
-    @DisableIfImageTag(issuer = {ImageTags.STABLE, ImageTags.RC},
-            reason = "Requires EIDOMNI-1344 business-issuer renewal log levels")
     void credentialRenewal_whenBusinessIssuerReturnsError_thenLogsAtRequiredLevelAndPreservesIssuedBatch(
             final int statusCode, final String expectedLogLevel) throws SQLException {
         // Given

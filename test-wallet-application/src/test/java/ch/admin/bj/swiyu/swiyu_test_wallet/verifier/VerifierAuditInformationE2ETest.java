@@ -4,12 +4,10 @@ import app.getxray.xray.junit.customjunitxml.annotations.XrayTest;
 import ch.admin.bj.swiyu.gen.issuer.model.UpdateCredentialStatusRequestType;
 import ch.admin.bj.swiyu.swiyu_test_wallet.BaseTest;
 import ch.admin.bj.swiyu.swiyu_test_wallet.CompleteEnvironmentTestConfiguration;
-import ch.admin.bj.swiyu.swiyu_test_wallet.config.ImageTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.UseVerifiers;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.VerifierVariant;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialConfigurationFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialSubjectFixtures;
-import ch.admin.bj.swiyu.swiyu_test_wallet.junit.DisableIfImageTag;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -37,10 +35,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 @Import(CompleteEnvironmentTestConfiguration.class)
 @UseVerifiers({VerifierVariant.DEFAULT, VerifierVariant.AUDIT_DEFAULTS, VerifierVariant.AUDIT_DISABLED,
         VerifierVariant.AUDIT_VP_TOKEN_ONLY, VerifierVariant.AUDIT_EVALUATION_ONLY})
-@DisableIfImageTag(
-        verifier = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-        reason = "Configurable management audit information requires EIDOMNI-1321"
-)
 class VerifierAuditInformationE2ETest extends BaseTest {
 
     private static final String QUERY_ID = "EmployeeHistory";

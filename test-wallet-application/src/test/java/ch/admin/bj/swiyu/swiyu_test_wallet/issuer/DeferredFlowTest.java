@@ -7,9 +7,7 @@ import ch.admin.bj.swiyu.gen.issuer.model.UpdateCredentialStatusRequestType;
 import ch.admin.bj.swiyu.gen.issuer.model.WebhookCallback;
 import ch.admin.bj.swiyu.swiyu_test_wallet.BaseTest;
 import ch.admin.bj.swiyu.swiyu_test_wallet.CompleteEnvironmentTestConfiguration;
-import ch.admin.bj.swiyu.swiyu_test_wallet.config.ImageTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.*;
-import ch.admin.bj.swiyu.swiyu_test_wallet.junit.DisableIfImageTag;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.api_error.ApiErrorAssert;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.credential_offer_status_type.CredentialOfferStatusType;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.credential_response.CredentialResponse;
@@ -108,10 +106,6 @@ class DeferredFlowTest extends BaseTest {
     @Tag(ReportingTags.UCI_C1_CREATE_A_GENERIC_CREDENTIAL_OFFER)
     @Tag(ReportingTags.UCI_I1_ISSUING_VERIFIABLE_CREDENTIALS)
     @Tag(ReportingTags.UCI_I1B_CREATE_DEFERRED_VERIFIABLE_CREDENTIALS)
-    @DisableIfImageTag(
-            issuer = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-            reason = "The images don't accept null claims on creation yet."
-    )
     void givenClaimSets_whenCreatingDeferredCredentialOffer_thenValidClaimsSucceedAndInvalidAreRejected(final Map<String, Object> claims, final boolean accepted, final String supportedMetadataId) {
         // Given
         Map<String, Object> subjectClaims = CredentialSubjectFixtures.mandatoryClaimsEmployeeProfile();
@@ -167,10 +161,6 @@ class DeferredFlowTest extends BaseTest {
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCI_I1_ISSUING_VERIFIABLE_CREDENTIALS)
     @Tag(ReportingTags.UCI_I1B_CREATE_DEFERRED_VERIFIABLE_CREDENTIALS)
-    @DisableIfImageTag(
-            issuer = {ImageTags.STABLE, ImageTags.RC},
-            reason = "The images have not the fix yet (The transaction_id MUST remain the same.)."
-    )
     void deferredCredentialRequestV1_whenCredentialNotReady_remainsDeferred() {
         // Given
         final Map<String, Object> subjectClaims = CredentialSubjectFixtures.mandatoryClaimsEmployeeProfile();
@@ -220,8 +210,6 @@ class DeferredFlowTest extends BaseTest {
     @XrayTest(key = "EIDOMNI-1340",
             summary = "Deferred claims cannot be replaced after the first update marks the offer READY",
             description = "Sequential baseline for R39: claims A are accepted, claims B are refused, and every issued credential contains only claims A.")
-    @DisableIfImageTag(issuer = {ImageTags.STABLE, ImageTags.RC},
-            reason = "Requires the deferred lifecycle fixes used by the existing deferred flow tests")
     void deferredData_whenUpdatedAgainAfterReady_thenOriginalClaimsAreIssued() {
         // Given
         final Map<String, Object> claimsA = new HashMap<>(CredentialSubjectFixtures.mandatoryClaimsEmployeeProfile());
@@ -269,8 +257,6 @@ class DeferredFlowTest extends BaseTest {
     @XrayTest(key = "EIDOMNI-1341",
             summary = "Expired deferred offers reject collection and cannot return to READY",
             description = "Sequential baseline for R40: expire only the prepared offer, keep its access token valid, then reject collection and a new READY transition.")
-    @DisableIfImageTag(issuer = {ImageTags.STABLE, ImageTags.RC},
-            reason = "Requires the deferred lifecycle fixes used by the existing deferred flow tests")
     void deferredOffer_whenExpired_thenCollectionAndReadyTransitionAreRejected(final String initialState) throws SQLException {
         // Given
         final var offer = issuerManager.createDeferredCredentialOffer(
@@ -330,10 +316,6 @@ class DeferredFlowTest extends BaseTest {
     @Tag(ReportingTags.UCI_I1B_CREATE_DEFERRED_VERIFIABLE_CREDENTIALS)
     @Tag(ReportingTags.UCI_I1D_CREATE_WEBHOOK_STATUS_CHANGE)
     @Deprecated(forRemoval = true)
-    @DisableIfImageTag(
-            issuer = {ImageTags.STABLE, ImageTags.RC},
-            reason = "This fix is not available yet."
-    )
     void deferredOfferCancelled_shouldRejectWalletCredentialRequest_andRejectReadyTransition() {
         cleanIssuerCallbacks();
 
