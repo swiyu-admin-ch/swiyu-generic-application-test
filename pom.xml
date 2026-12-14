@@ -84,11 +84,6 @@
                 <artifactId>didtoolbox</artifactId>
                 <version>${didtoolbox.version}</version>
             </dependency>
-            <dependency>
-                <groupId>ch.admin.swiyu</groupId>
-                <artifactId>didresolver</artifactId>
-                <version>${swiyu-didresolver.version}</version>
-            </dependency>
             <!-- JSON Canonicalization -->
             <dependency>
                 <groupId>io.github.erdtman</groupId>
