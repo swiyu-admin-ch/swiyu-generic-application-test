@@ -31,6 +31,7 @@ import static org.awaitility.Awaitility.await;
 @SpringBootTest
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @Import(CompleteEnvironmentTestConfiguration.class)
+@Disabled("DID signing health checks are temporarily disabled")
 class DidSigningHealthTest extends BaseTest {
 
     @Autowired

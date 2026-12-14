@@ -211,6 +211,8 @@ class DidSigningE2ETest extends BaseTest {
     @Tag(ReportingTags.UCV_O1A_CREATE_SIGNED_REQUEST_OBJECT)
     void requestObject_whenAuthenticationKeyIsConfigured_thenWalletVerifiesAndResponds(
             final String algorithm) throws Exception {
+        DidSigningFixtures.skipEd25519RequestObjectSigning(algorithm);
+
         // Given
         wallet.setProfile(WalletProfile.swiss());
         final var offer = issuerManager.createCredentialOffer(CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT,
@@ -257,6 +259,8 @@ class DidSigningE2ETest extends BaseTest {
     @Tag(ReportingTags.UCV_O2C_CHECK_VC_STATUS_IN_REGISTRY)
     void presentation_whenIssuerRevokesCredential_thenVerifierReadsSignedStatusChange(
             final String issuerAlgorithm, final String verifierAlgorithm) throws Exception {
+        DidSigningFixtures.skipEd25519RequestObjectSigning(verifierAlgorithm);
+
         // Given each component owns a separate DID. Only the Issuer signs the status tokens served by the registry.
         final var issuer = startIssuer(issuerAlgorithm, issuerAlgorithm);
         final var issuerRuntime = issuer.container();

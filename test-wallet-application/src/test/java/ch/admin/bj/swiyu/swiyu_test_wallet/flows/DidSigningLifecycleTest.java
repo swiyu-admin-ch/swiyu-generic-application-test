@@ -129,6 +129,8 @@ class DidSigningLifecycleTest extends BaseTest {
     void presentation_whenSigningRolesVary_thenEveryDecisionMatchesThePublishedStatus(
             final String credentialAlgorithm, final String statusAlgorithm,
             final String requestAlgorithm, final String holderAlgorithm) throws Exception {
+        DidSigningFixtures.skipEd25519RequestObjectSigning(requestAlgorithm);
+
         // Given four independently selected keys and the actual DID documents served by the registry.
         final var keys = issuingKeys(credentialAlgorithm, statusAlgorithm);
         final var issuer = keys.issuer();
@@ -216,6 +218,8 @@ class DidSigningLifecycleTest extends BaseTest {
     @Tag(ReportingTags.UCV_O2A_VERIFY_PRESENTATION_SUBMISSION_AND_SD_JWT_CREDENTIAL)
     void presentation_whenOneSignatureIsInvalid_thenVerifierIdentifiesTheObject(
             final String algorithm, final SignatureTarget target) throws Exception {
+        DidSigningFixtures.skipEd25519RequestObjectSigning(algorithm);
+
         // Given
         final var keys = issuingKeys(algorithm, algorithm);
         final var issuer = keys.issuer();

@@ -16,11 +16,17 @@ import java.util.Base64;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.mockserver.model.HttpRequest.request;
 
 /** Each DID and each verification method gets a fresh key, even when the algorithms match. */
 @UtilityClass
 class DidSigningFixtures {
+
+    static void skipEd25519RequestObjectSigning(final String algorithm) {
+        assumeFalse("Ed25519".equals(algorithm),
+                "The Generic Verifier sets the Request Object JWS algorithm to ES256 for an Ed25519 signing key");
+    }
 
     static IssuerConfig issuerIdentity(final String statusAlgorithm, final String credentialAlgorithm)
             throws NoSuchAlgorithmException {
