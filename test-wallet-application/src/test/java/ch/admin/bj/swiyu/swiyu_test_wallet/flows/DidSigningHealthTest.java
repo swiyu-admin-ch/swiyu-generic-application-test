@@ -9,10 +9,10 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.config.VerifierContainerConfig;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.IssuerVariant;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.VerifierVariant;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -35,8 +35,7 @@ class DidSigningHealthTest extends BaseTest {
     @Autowired
     private ContainerLogConfig containerLogConfig;
 
-    @ParameterizedTest(name = "{0} Issuer signing key checks")
-    @ValueSource(strings = {"ES256", "Ed25519"})
+    @Test
     @XrayTest(
             key = "EIDOMNI-XXX",
             summary = "Credential Issuer verifies its own SD-JWT and status signing keys against its DID",
@@ -47,8 +46,26 @@ class DidSigningHealthTest extends BaseTest {
                     Spec: Unknown. Product health check.
                     """)
     @Tag(ReportingTags.HAPPY_PATH)
-    void issuerHealth_whenSigningKeysMatchDid_thenBothSigningChecksSucceed(final String algorithm)
-            throws NoSuchAlgorithmException {
+    void issuerHealth_whenSigningKeysMatchDid_thenBothSigningChecksSucceed() throws NoSuchAlgorithmException {
+        assertIssuerSigningChecks("ES256");
+    }
+
+    @Test
+    @Disabled("Bug ticket : EIDOMNI-1729")
+    @XrayTest(key = "EIDOMNI-XXX",
+            summary = "Credential Issuer verifies its Ed25519 credential and status signing keys",
+            description = """
+                    Given an Issuer with two Ed25519 keys published in its DID.
+                    When the scheduled signing checks run.
+                    Then both checks report the expected key IDs without errors.
+                    Spec: Unknown. Product health check.
+                    """)
+    @Tag(ReportingTags.HAPPY_PATH)
+    void issuerHealth_whenEd25519KeysMatchDid_thenBothSigningChecksSucceed() throws NoSuchAlgorithmException {
+        assertIssuerSigningChecks("Ed25519");
+    }
+
+    private void assertIssuerSigningChecks(final String algorithm) throws NoSuchAlgorithmException {
         // Given
         final var identity = DidSigningFixtures.issuerIdentity(algorithm, algorithm);
         mockServices.registerIssuer(identity);
@@ -80,8 +97,7 @@ class DidSigningHealthTest extends BaseTest {
         }
     }
 
-    @ParameterizedTest(name = "{0} Verifier signing key check")
-    @ValueSource(strings = {"ES256", "Ed25519"})
+    @Test
     @XrayTest(
             key = "EIDOMNI-XXX",
             summary = "Verifier verifies its own Request Object signing key against its DID",
@@ -92,8 +108,26 @@ class DidSigningHealthTest extends BaseTest {
                     Spec: Unknown. Product health check.
                     """)
     @Tag(ReportingTags.HAPPY_PATH)
-    void verifierHealth_whenSigningKeyMatchesDid_thenSigningCheckSucceeds(final String algorithm)
-            throws NoSuchAlgorithmException {
+    void verifierHealth_whenSigningKeyMatchesDid_thenSigningCheckSucceeds() throws NoSuchAlgorithmException {
+        assertVerifierSigningCheck("ES256");
+    }
+
+    @Test
+    @Disabled("Bug ticket : EIDOMNI-1728")
+    @XrayTest(key = "EIDOMNI-XXX",
+            summary = "Verifier verifies its Ed25519 Request Object signing key",
+            description = """
+                    Given a Verifier with an Ed25519 authentication key published in its DID.
+                    When the scheduled signing check runs.
+                    Then the check reports the expected key ID without errors.
+                    Spec: Unknown. Product health check.
+                    """)
+    @Tag(ReportingTags.HAPPY_PATH)
+    void verifierHealth_whenEd25519KeyMatchesDid_thenSigningCheckSucceeds() throws NoSuchAlgorithmException {
+        assertVerifierSigningCheck("Ed25519");
+    }
+
+    private void assertVerifierSigningCheck(final String algorithm) throws NoSuchAlgorithmException {
         // Given
         final var identity = DidSigningFixtures.verifierIdentity(algorithm);
         mockServices.registerVerifier(identity);

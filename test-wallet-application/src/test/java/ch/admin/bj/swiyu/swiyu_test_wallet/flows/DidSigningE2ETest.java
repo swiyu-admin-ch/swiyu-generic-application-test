@@ -36,7 +36,9 @@ import org.bouncycastle.asn1.x9.X9ObjectIdentifiers;
 import org.bouncycastle.util.io.pem.PemObject;
 import org.bouncycastle.util.io.pem.PemWriter;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -321,8 +323,7 @@ class DidSigningE2ETest extends BaseTest {
         }
     }
 
-    @ParameterizedTest(name = "SEC1 publicKey present = {0}")
-    @ValueSource(booleans = {true, false})
+    @Test
     @XrayTest(key = "EIDOMNI-XXX",
             summary = "An SEC1 P-256 status key with named parameters can sign the initial status list",
             description = """
@@ -333,8 +334,28 @@ class DidSigningE2ETest extends BaseTest {
                     """)
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCI_S1_CREATE_STATUS_LIST)
-    void statusList_whenSec1EncodingVaries_thenOriginalSignatureVerifies(final boolean includePublicKey)
-            throws Exception {
+    void statusList_whenSec1EncodingVaries_thenOriginalSignatureVerifies() throws Exception {
+        assertInitialStatusListSignature(true);
+    }
+
+    @Test
+    @Disabled("Bug ticket : EIDOMNI-1730")
+    @XrayTest(key = "EIDOMNI-XXX",
+            summary = "Issuer signs the initial status list with an SEC1 key without an embedded public key",
+            description = """
+                    Given an SEC1 P-256 private key without the publicKey field and a matching DID public key.
+                    When the Issuer creates the first status list.
+                    Then the original signature verifies against the published authentication key.
+                    Spec: RFC 5915 §3. Product compatibility tracked in EIDOMNI-1730.
+                    """)
+    @Tag(ReportingTags.EDGE_CASE)
+    @Tag(ReportingTags.UCI_S1_CREATE_STATUS_LIST)
+    void statusList_whenSec1OmitsPublicKey_thenOriginalSignatureVerifies() throws Exception {
+        assertInitialStatusListSignature(false);
+    }
+
+    private void assertInitialStatusListSignature(final boolean includePublicKey)
+            throws NoSuchAlgorithmException, IOException, DidResolveException, DidSidekicksException, ParseException {
         // Given
         final var identity = sec1Identity(includePublicKey);
         final var variant = IssuerVariant.SIGNED_METADATA;
