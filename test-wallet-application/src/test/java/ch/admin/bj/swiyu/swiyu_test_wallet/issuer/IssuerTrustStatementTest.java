@@ -4,13 +4,11 @@ import app.getxray.xray.junit.customjunitxml.annotations.XrayTest;
 import ch.admin.bj.swiyu.gen.issuer.model.*;
 import ch.admin.bj.swiyu.swiyu_test_wallet.BaseTest;
 import ch.admin.bj.swiyu.swiyu_test_wallet.CompleteEnvironmentTestConfiguration;
-import ch.admin.bj.swiyu.swiyu_test_wallet.config.ImageTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.config.TrustConfig;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.IssuerVariant;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.UseIssuers;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialConfigurationFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialSubjectFixtures;
-import ch.admin.bj.swiyu.swiyu_test_wallet.junit.DisableIfImageTag;
 import ch.admin.bj.swiyu.swiyu_test_wallet.mock.tp2.Tp2TrustConfigFactory;
 import ch.admin.bj.swiyu.swiyu_test_wallet.mock.tp2.Tp2TrustStatementAlgorithm;
 import ch.admin.bj.swiyu.swiyu_test_wallet.mock.tp2.Tp2TrustStatementRouteSupport;
@@ -96,7 +94,6 @@ class IssuerTrustStatementTest extends BaseTest {
             matches = "2\\.9\\.0",
             disabledReason = "Requires product images with didresolver 2.9.0; enable with -Ddidresolver.version=2.9.0."
     )
-    @DisableIfImageTag(issuer = {ImageTags.STABLE}, reason = "EIDOMNI-1050 is not available yet")
     void tenantIssuerMetadata_whenTrustStatementsUseAllowedAlgorithm_thenAcceptsBothAlgorithms(
             Tp2TrustStatementAlgorithm algorithm) {
         final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes(algorithm);
@@ -147,7 +144,6 @@ class IssuerTrustStatementTest extends BaseTest {
             matches = "2\\.9\\.0",
             disabledReason = "Requires product images with didresolver 2.9.0; enable with -Ddidresolver.version=2.9.0."
     )
-    @DisableIfImageTag(issuer = {ImageTags.STABLE}, reason = "EIDOMNI-1050 is not available yet")
     void tenantIssuerMetadata_whenTrustStatementSignatureInvalid_thenRejectsForBothAlgorithms(
             Tp2TrustStatementAlgorithm algorithm,
             InvalidSignatureScenario invalidSignatureScenario,
@@ -205,7 +201,6 @@ class IssuerTrustStatementTest extends BaseTest {
             matches = "2\\.9\\.0",
             disabledReason = "Requires product images with didresolver 2.9.0; enable with -Ddidresolver.version=2.9.0."
     )
-    @DisableIfImageTag(issuer = {ImageTags.STABLE}, reason = "EIDOMNI-1050 is not available yet")
     void tenantIssuerMetadata_whenTrustStatementAlgorithmAndKeyTypeConflict_thenRejectsWithoutAlgorithmConfusion() {
         final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes(Tp2TrustStatementAlgorithm.ED25519);
 
@@ -242,7 +237,6 @@ class IssuerTrustStatementTest extends BaseTest {
                     """)
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCI_W1_EXPOSE_OPENID_WELL_KNOWN_ENDPOINTS)
-    @DisableIfImageTag(issuer = {ImageTags.STABLE}, reason = "EIDOMNI-1050 is not available yet")
     void tenantIssuerMetadata_whenTrustStatementUsesAlgorithmNone_thenStrictlyRejects() {
         final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes();
 
@@ -282,7 +276,6 @@ class IssuerTrustStatementTest extends BaseTest {
                     """)
     @Tag(ReportingTags.HAPPY_PATH)
     @Tag(ReportingTags.UCI_W1_EXPOSE_OPENID_WELL_KNOWN_ENDPOINTS)
-    @DisableIfImageTag(issuer = {ImageTags.STABLE}, reason = "The TP2.0 is not available yet")
     void tenantIssuerMetadata_whenTrustStatementsCached_thenInjectsStatementsAndReusesCache() {
         final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes();
 
@@ -335,7 +328,6 @@ class IssuerTrustStatementTest extends BaseTest {
                     """)
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCI_W1_EXPOSE_OPENID_WELL_KNOWN_ENDPOINTS)
-    @DisableIfImageTag(issuer = {ImageTags.STABLE}, reason = "The TP2.0 is not available yet")
     void tenantIssuerMetadata_whenTrustStatementExpReached_thenRefetchesTrustStatements() {
         final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes();
 
@@ -481,7 +473,6 @@ class IssuerTrustStatementTest extends BaseTest {
                     """)
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCI_W1_EXPOSE_OPENID_WELL_KNOWN_ENDPOINTS)
-    @DisableIfImageTag(issuer = {ImageTags.STABLE}, reason = "The TP2.0 is not available yet")
     void tenantIssuerMetadata_whenIssuerDidChanges_thenTrustStatementCacheIsSubjectScoped() {
         final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes();
 

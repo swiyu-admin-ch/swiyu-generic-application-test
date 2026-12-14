@@ -4,12 +4,10 @@ import app.getxray.xray.junit.customjunitxml.annotations.XrayTest;
 import ch.admin.bj.swiyu.gen.issuer.model.CredentialStatusType;
 import ch.admin.bj.swiyu.gen.verifier.model.VerificationStatus;
 import ch.admin.bj.swiyu.swiyu_test_wallet.BaseTest;
-import ch.admin.bj.swiyu.swiyu_test_wallet.config.ImageTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.IssuerVariant;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.UseIssuers;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialConfigurationFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialSubjectFixtures;
-import ch.admin.bj.swiyu.swiyu_test_wallet.junit.DisableIfImageTag;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.credential_response.CredentialResponseAssert;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.sdjwt.SdJwtAssert;
@@ -38,8 +36,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 @UseIssuers(IssuerVariant.CRYPTO_AGILITY)
 @UseWallet(dpop = true, encryption = true)
-@DisableIfImageTag(issuer = {ImageTags.STABLE}, verifier = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-        reason = "Requires Ed25519 holder proof and KB-JWT support in the crypto-agility product images")
 class Ed25519HolderInteroperabilityE2ETest extends BaseTest {
 
     @Test

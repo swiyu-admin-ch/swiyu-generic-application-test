@@ -9,13 +9,11 @@ import ch.admin.bj.swiyu.gen.verifier.model.RequestObject;
 import ch.admin.bj.swiyu.gen.verifier.model.VerificationStatus;
 import ch.admin.bj.swiyu.swiyu_test_wallet.BaseTest;
 import ch.admin.bj.swiyu.swiyu_test_wallet.CompleteEnvironmentTestConfiguration;
-import ch.admin.bj.swiyu.swiyu_test_wallet.config.ImageTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.IssuerVariant;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.UseIssuers;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialConfigurationFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialSubjectFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.TestConstants;
-import ch.admin.bj.swiyu.swiyu_test_wallet.junit.DisableIfImageTag;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.api_error.ApiErrorAssert;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.util.ECCryptoSupport;
@@ -137,10 +135,6 @@ class RenewalFlowTest extends BaseTest {
     @Tag(ReportingTags.HAPPY_PATH)
     @Tag(ReportingTags.UCI_I1E_RENEW_VERIFIABLE_CREDENTIALS)
     @Tag(ReportingTags.UCI_I2_GET_AUTHORIZATION_FOR_ISSUING)
-    @DisableIfImageTag(
-            issuer = {ImageTags.STABLE},
-            reason = "This feature is not available yet"
-    )
     void renewalFlow_happyPath_fullyAlignedWithSequenceDiagram() {
         wallet.setUseDPoP(true);
 
@@ -185,10 +179,6 @@ class RenewalFlowTest extends BaseTest {
     )
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCI_I1E_RENEW_VERIFIABLE_CREDENTIALS)
-    @DisableIfImageTag(
-            issuer = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-            reason = "EIDOMNI-1301 is not available in these issuer images"
-    )
     void credentialRefreshDisabled_whenWalletAttemptsRenewal_thenRejectedWithoutBusinessIssuerCall() {
         // Given
         final String credentialConfigurationId =
@@ -264,10 +254,6 @@ class RenewalFlowTest extends BaseTest {
     @Tag(ReportingTags.UCI_I1B_CREATE_DEFERRED_VERIFIABLE_CREDENTIALS)
     @Tag(ReportingTags.UCI_I1E_RENEW_VERIFIABLE_CREDENTIALS)
     @Tag(ReportingTags.UCI_I2_GET_AUTHORIZATION_FOR_ISSUING)
-    @DisableIfImageTag(
-            issuer = {ImageTags.STABLE},
-            reason = "This feature is not available yet"
-    )
     void completeRenewalFlow_whenDeferredOffer_thenAccepted() {
         wallet.setUseDPoP(true);
 
@@ -323,10 +309,6 @@ class RenewalFlowTest extends BaseTest {
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCI_I1E_RENEW_VERIFIABLE_CREDENTIALS)
     @Tag(ReportingTags.UCI_I2_GET_AUTHORIZATION_FOR_ISSUING)
-    @DisableIfImageTag(
-            issuer = {ImageTags.STABLE, ImageTags.RC},
-            reason = "This feature is not available yet (stable) Fix not available (rc, staging)"
-    )
     void renewalFlow_withInvalidRefreshToken_thenRejected() {
         final WalletBatchEntry entry = new WalletBatchEntry(wallet);
 
@@ -381,10 +363,6 @@ class RenewalFlowTest extends BaseTest {
     )
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCI_I1E_RENEW_VERIFIABLE_CREDENTIALS)
-    @DisableIfImageTag(
-            issuer = {ImageTags.STABLE},
-            reason = "This feature is not available yet"
-    )
     void renewalFlow_withWrongDpopBinding_thenRejected() {
         final WalletBatchEntry entry = new WalletBatchEntry(wallet);
 
@@ -450,10 +428,6 @@ class RenewalFlowTest extends BaseTest {
     )
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCI_I1E_RENEW_VERIFIABLE_CREDENTIALS)
-    @DisableIfImageTag(
-            issuer = {ImageTags.STABLE},
-            reason = "This feature is not available yet"
-    )
     void renewalFlow_withNonceReplayAttack_thenRejected() {
         final WalletBatchEntry entry = new WalletBatchEntry(wallet);
 
@@ -514,10 +488,6 @@ class RenewalFlowTest extends BaseTest {
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCI_C3_UPDATE_THE_STATUS_OF_AN_OFFER_OR_VC)
     @Tag(ReportingTags.UCI_I1E_RENEW_VERIFIABLE_CREDENTIALS)
-    @DisableIfImageTag(
-            issuer = {ImageTags.STABLE, ImageTags.RC},
-            reason = "This feature is not available yet"
-    )
     void renewalFlow_whenCredentialIsRevokedAfterRefreshToken_thenReject() {
         final WalletBatchEntry entry = new WalletBatchEntry(wallet);
 
@@ -573,10 +543,6 @@ class RenewalFlowTest extends BaseTest {
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCI_I1E_RENEW_VERIFIABLE_CREDENTIALS)
     @Tag(ReportingTags.UCI_I2_GET_AUTHORIZATION_FOR_ISSUING)
-    @DisableIfImageTag(
-            issuer = {ImageTags.STABLE, ImageTags.RC},
-            reason = "This feature is not available yet (stable) Fix not available (rc, staging)"
-    )
     void refreshToken_refreshWithInvalidToken_thenRejected() {
         final WalletBatchEntry entry = new WalletBatchEntry(wallet);
         log.info("Create initial credentials");
@@ -624,10 +590,6 @@ class RenewalFlowTest extends BaseTest {
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCI_I1E_RENEW_VERIFIABLE_CREDENTIALS)
     @Tag(ReportingTags.UCI_I2_GET_AUTHORIZATION_FOR_ISSUING)
-    @DisableIfImageTag(
-            issuer = {ImageTags.STABLE},
-            reason = "This feature is not available yet"
-    )
     void refreshToken_refreshWithWrongDpopBinding_thenRejected() {
         final WalletBatchEntry entry = new WalletBatchEntry(wallet);
         log.info("Create initial credentials");
@@ -675,10 +637,6 @@ class RenewalFlowTest extends BaseTest {
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCI_I1E_RENEW_VERIFIABLE_CREDENTIALS)
     @Tag(ReportingTags.UCI_I2_GET_AUTHORIZATION_FOR_ISSUING)
-    @DisableIfImageTag(
-            issuer = {ImageTags.STABLE, ImageTags.RC},
-            reason = "This feature is not available yet (stable) Fix not available (rc, staging)"
-    )
     void refreshToken_refreshNonceReplay_thenRejected() {
         final WalletBatchEntry entry = new WalletBatchEntry(wallet);
         log.info("Create initial credentials");
@@ -723,10 +681,6 @@ class RenewalFlowTest extends BaseTest {
     @Tag(ReportingTags.UCI_C3_UPDATE_THE_STATUS_OF_AN_OFFER_OR_VC)
     @Tag(ReportingTags.UCI_I1E_RENEW_VERIFIABLE_CREDENTIALS)
     @Tag(ReportingTags.UCI_I2_GET_AUTHORIZATION_FOR_ISSUING)
-    @DisableIfImageTag(
-            issuer = {ImageTags.STABLE, ImageTags.RC},
-            reason = "This feature is not available yet (stable) Fix not available (rc, staging)"
-    )
     void refreshToken_refreshWhenCredentialManagementRevoked_thenRejected() {
         final WalletBatchEntry entry = new WalletBatchEntry(wallet);
         log.info("Create initial credentials");
@@ -773,10 +727,6 @@ class RenewalFlowTest extends BaseTest {
     )
     @Tag(ReportingTags.HAPPY_PATH)
     @Tag(ReportingTags.UCI_I1E_RENEW_VERIFIABLE_CREDENTIALS)
-    @DisableIfImageTag(
-            issuer = {ImageTags.STABLE},
-            reason = "This feature is not available yet"
-    )
     void credentialManagement_shouldLinkRenewalsCorrectly_acrossMultipleInitialOffers() {
 
         log.info("Create initial credentials for issuance A");
@@ -837,8 +787,6 @@ class RenewalFlowTest extends BaseTest {
     @XrayTest(key = "EIDOMNI-1337",
             summary = "Delayed Business Issuer renewal succeeds and both batches can subsequently be revoked",
             description = "Sequential baseline for R29: delay the renewal response, await success, then revoke and verify every initial and renewed credential.")
-    @DisableIfImageTag(issuer = {ImageTags.STABLE, ImageTags.RC}, verifier = {ImageTags.STAGING},
-            reason = "Requires the renewal fixes and verifier credential evaluations used by the renewal revocation tests")
     void renewalFlow_whenBusinessIssuerRespondsSlowly_thenRenewedFamilyCanBeRevoked() throws SQLException {
         // Given
         final WalletBatchEntry initialEntry = new WalletBatchEntry(wallet);
@@ -916,8 +864,6 @@ class RenewalFlowTest extends BaseTest {
     @XrayTest(key = "EIDOMNI-1339",
             summary = "Business Issuer renewal failure leaves no partial batch and does not prevent subsequent revocation",
             description = "Sequential baseline for R30: a targeted renewal 503 leaves offers and status references unchanged; revoke then invalidates the original batch.")
-    @DisableIfImageTag(issuer = {ImageTags.STABLE, ImageTags.RC}, verifier = {ImageTags.STAGING},
-            reason = "Requires the renewal fixes and verifier credential evaluations used by the renewal revocation tests")
     void renewalFlow_whenBusinessIssuerFails_thenNoPartialBatchSurvivesAndRevocationStillWorks() throws SQLException {
         // Given
         final WalletBatchEntry entry = new WalletBatchEntry(wallet);

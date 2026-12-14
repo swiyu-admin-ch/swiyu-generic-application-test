@@ -8,9 +8,7 @@ import ch.admin.bj.swiyu.gen.verifier.model.RequestObject;
 import ch.admin.bj.swiyu.gen.verifier.model.VerificationStatus;
 import ch.admin.bj.swiyu.swiyu_test_wallet.BaseTest;
 import ch.admin.bj.swiyu.swiyu_test_wallet.CompleteEnvironmentTestConfiguration;
-import ch.admin.bj.swiyu.swiyu_test_wallet.config.ImageTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.*;
-import ch.admin.bj.swiyu.swiyu_test_wallet.junit.DisableIfImageTag;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.api_error.ApiErrorAssert;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.sdjwt.SdJwtBatchAssert;
@@ -471,10 +469,6 @@ class SubjectClaimsTest extends BaseTest {
     @Tag(ReportingTags.UCI_I1A_CREATE_VERIFIABLE_CREDENTIALS)
     @Tag(ReportingTags.UCV_O2_SUBMIT_VERIFICATION_PRESENTATION)
     @Tag(ReportingTags.UCV_O2A_VERIFY_PRESENTATION_SUBMISSION_AND_SD_JWT_CREDENTIAL)
-    @DisableIfImageTag(
-            verifier = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-            reason = "Array disclosure feature not available yet"
-    )
     void boundNonDeferredCredential_whenIssuedWithArrayDisclosureAndVerified_thenSuccess(final String assertMessage, final Map<String, Object> subjectClaims, final List<DcqlClaimDto> verificationClaims) {
         // Given
         final String supportedMetadataId = CredentialConfigurationFixtures.BOUND_IDENTITY_PROFILE_SD_JWT;
@@ -528,10 +522,6 @@ class SubjectClaimsTest extends BaseTest {
     @Tag(ReportingTags.UCI_I1A_CREATE_VERIFIABLE_CREDENTIALS)
     @Tag(ReportingTags.UCV_O2_SUBMIT_VERIFICATION_PRESENTATION)
     @Tag(ReportingTags.UCV_O2A_VERIFY_PRESENTATION_SUBMISSION_AND_SD_JWT_CREDENTIAL)
-    @DisableIfImageTag(
-            verifier = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-            reason = "Array disclosure feature not available yet"
-    )
     void boundNonDeferredCredential_whenIssuedWithArrayDisclosureAndVerified_thenRejected(final String assertMessage, final Map<String, Object> subjectClaims, final List<DcqlClaimDto> verificationClaims) {
         // Given
         final String supportedMetadataId = CredentialConfigurationFixtures.BOUND_IDENTITY_PROFILE_SD_JWT;
@@ -591,10 +581,6 @@ class SubjectClaimsTest extends BaseTest {
     @Tag(ReportingTags.UCI_I1A_CREATE_VERIFIABLE_CREDENTIALS)
     @Tag(ReportingTags.UCV_O2_SUBMIT_VERIFICATION_PRESENTATION)
     @Tag(ReportingTags.UCV_O2A_VERIFY_PRESENTATION_SUBMISSION_AND_SD_JWT_CREDENTIAL)
-    @DisableIfImageTag(
-            verifier = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-            reason = "Array disclosure feature not available yet"
-    )
     void boundNonDeferredCredential_whenIssuedAndVPCompleteProfileVerified_thenRejected(final String assertMessage,
                                                                             final Map<String,
             Object> subjectClaims, final List<DcqlClaimDto> verificationClaims) {

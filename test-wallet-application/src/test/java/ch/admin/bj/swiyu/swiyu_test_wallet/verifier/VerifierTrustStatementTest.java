@@ -4,13 +4,11 @@ import app.getxray.xray.junit.customjunitxml.annotations.XrayTest;
 import ch.admin.bj.swiyu.gen.verifier.model.*;
 import ch.admin.bj.swiyu.swiyu_test_wallet.BaseTest;
 import ch.admin.bj.swiyu.swiyu_test_wallet.CompleteEnvironmentTestConfiguration;
-import ch.admin.bj.swiyu.swiyu_test_wallet.config.ImageTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.config.TrustConfig;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.UseVerifiers;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.VerifierVariant;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialConfigurationFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialSubjectFixtures;
-import ch.admin.bj.swiyu.swiyu_test_wallet.junit.DisableIfImageTag;
 import ch.admin.bj.swiyu.swiyu_test_wallet.mock.tp2.Tp2TrustConfigFactory;
 import ch.admin.bj.swiyu.swiyu_test_wallet.mock.tp2.Tp2TrustStatementAlgorithm;
 import ch.admin.bj.swiyu.swiyu_test_wallet.mock.tp2.Tp2TrustStatementRouteSupport;
@@ -92,15 +90,6 @@ class VerifierTrustStatementTest extends BaseTest {
     @Tag(ReportingTags.HAPPY_PATH)
     @Tag(ReportingTags.UCV_O1_REQUEST_VERIFICATION_OBJECT)
     @Tag(ReportingTags.UCV_O1C_EMBED_TRUST_STATEMENTS_IN_VERIFIER_INFO)
-    @EnabledIfSystemProperty(
-            named = "didresolver.version",
-            matches = "2\\.9\\.0",
-            disabledReason = "Requires product images with didresolver 2.9.0; enable with -Ddidresolver.version=2.9.0."
-    )
-    @DisableIfImageTag(
-            verifier = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-            reason = "EIDOMNI-1050 is not available yet"
-    )
     void tenantVerifierRequestObject_whenTrustStatementsUseAllowedAlgorithm_thenAcceptsBothAlgorithms(
             Tp2TrustStatementAlgorithm algorithm) {
         final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes(algorithm);
@@ -141,10 +130,6 @@ class VerifierTrustStatementTest extends BaseTest {
     @Tag(ReportingTags.HAPPY_PATH)
     @Tag(ReportingTags.UCV_O1_REQUEST_VERIFICATION_OBJECT)
     @Tag(ReportingTags.UCV_O1C_EMBED_TRUST_STATEMENTS_IN_VERIFIER_INFO)
-    @DisableIfImageTag(
-            verifier = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-            reason = "The TP 2.0 is not available yet."
-    )
     void tenantVerifierRequestObject_whenTp2Enabled_thenVerifierInfoContainsIdTsAndPvaTs() {
         useCachedVerifier();
         final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes();
@@ -212,10 +197,6 @@ class VerifierTrustStatementTest extends BaseTest {
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCV_O1_REQUEST_VERIFICATION_OBJECT)
     @Tag(ReportingTags.UCV_O1C_EMBED_TRUST_STATEMENTS_IN_VERIFIER_INFO)
-    @DisableIfImageTag(
-            verifier = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-            reason = "The TP 2.0 is not available yet."
-    )
     void tenantVerifierRequestObject_whenVerifierDidChanges_thenTrustStatementCacheIsSubjectScoped() {
         useCachedVerifier();
         final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes();
@@ -273,10 +254,6 @@ class VerifierTrustStatementTest extends BaseTest {
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCV_O1_REQUEST_VERIFICATION_OBJECT)
     @Tag(ReportingTags.UCV_O1C_EMBED_TRUST_STATEMENTS_IN_VERIFIER_INFO)
-    @DisableIfImageTag(
-            verifier = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-            reason = "The TP 2.0 is not available yet."
-    )
     void tenantVerifierRequestObject_whenTrustStatementExpReached_thenRefetchesFromTms() {
         useCachedVerifier();
         final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes();
@@ -340,10 +317,6 @@ class VerifierTrustStatementTest extends BaseTest {
     @Tag(ReportingTags.UCV_O1C_EMBED_TRUST_STATEMENTS_IN_VERIFIER_INFO)
     @Tag(ReportingTags.UCV_O2_SUBMIT_VERIFICATION_PRESENTATION)
     @Tag(ReportingTags.UCV_O2A_VERIFY_PRESENTATION_SUBMISSION_AND_SD_JWT_CREDENTIAL)
-    @DisableIfImageTag(
-            verifier = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-            reason = "The TP 2.0 is not available yet."
-    )
     void tenantVerifierSubmission_whenTp2TrustInfoPresent_thenVerificationSucceeds() {
         final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes();
 
@@ -404,10 +377,6 @@ class VerifierTrustStatementTest extends BaseTest {
             matches = "2\\.9\\.0",
             disabledReason = "Requires product images with didresolver 2.9.0; enable with -Ddidresolver.version=2.9.0."
     )
-    @DisableIfImageTag(
-            verifier = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-            reason = "The TP 2.0 is not available yet."
-    )
     void tenantVerifierRequestObject_whenIdentityTrustStatementSignatureInvalid_thenIdTsIsSkipped(
             Tp2TrustStatementAlgorithm algorithm) {
         useCachedVerifier();
@@ -451,10 +420,6 @@ class VerifierTrustStatementTest extends BaseTest {
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCV_O1_REQUEST_VERIFICATION_OBJECT)
     @Tag(ReportingTags.UCV_O1C_EMBED_TRUST_STATEMENTS_IN_VERIFIER_INFO)
-    @DisableIfImageTag(
-            verifier = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-            reason = "The TP 2.0 is not available yet."
-    )
     void tenantVerifierRequestObject_whenTmsTransientOutage_thenRetriesAndCachesRecovery() {
         useCachedVerifier();
         final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes();
@@ -535,10 +500,6 @@ class VerifierTrustStatementTest extends BaseTest {
     @Tag(ReportingTags.UCV_M1C_REGISTER_VQPS_ON_THE_FLY)
     @Tag(ReportingTags.UCV_O1_REQUEST_VERIFICATION_OBJECT)
     @Tag(ReportingTags.UCV_O1C_EMBED_TRUST_STATEMENTS_IN_VERIFIER_INFO)
-    @DisableIfImageTag(
-            verifier = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-            reason = "The TP 2.0 is not available yet"
-    )
     void tenantVerifierManagement_whenVerificationPurposeProvided_thenRegistersAndEmbedsOnTheFlyVqPs() {
         final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes();
 
@@ -618,10 +579,6 @@ class VerifierTrustStatementTest extends BaseTest {
     @Tag(ReportingTags.UCV_O1C_EMBED_TRUST_STATEMENTS_IN_VERIFIER_INFO)
     @Tag(ReportingTags.UCV_O2_SUBMIT_VERIFICATION_PRESENTATION)
     @Tag(ReportingTags.UCV_O2A_VERIFY_PRESENTATION_SUBMISSION_AND_SD_JWT_CREDENTIAL)
-    @DisableIfImageTag(
-            verifier = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-            reason = "Requires TP2 vqPS registration and the EIDOMNI-1338 fix."
-    )
     void tenantVerifierManagement_whenDidOverridden_thenVqPsUsesOverride(VerifierVariant variant) {
         useVerifier(verifier(variant));
         final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes();
@@ -701,10 +658,6 @@ class VerifierTrustStatementTest extends BaseTest {
     @Tag(ReportingTags.UCV_O1C_EMBED_TRUST_STATEMENTS_IN_VERIFIER_INFO)
     @Tag(ReportingTags.UCV_O2_SUBMIT_VERIFICATION_PRESENTATION)
     @Tag(ReportingTags.UCV_O2A_VERIFY_PRESENTATION_SUBMISSION_AND_SD_JWT_CREDENTIAL)
-    @DisableIfImageTag(
-            verifier = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-            reason = "Requires TP2 vqPS registration and the EIDOMNI-1338 fix."
-    )
     void tenantVerifierManagement_whenSamePurposeUsedAcrossDids_thenVqPsCacheIsIsolated() {
         final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes();
 

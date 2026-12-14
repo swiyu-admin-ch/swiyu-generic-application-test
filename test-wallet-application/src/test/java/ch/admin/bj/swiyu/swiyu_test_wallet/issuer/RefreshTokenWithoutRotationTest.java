@@ -4,11 +4,9 @@ import app.getxray.xray.junit.customjunitxml.annotations.XrayTest;
 import ch.admin.bj.swiyu.gen.issuer.model.CredentialStatusType;
 import ch.admin.bj.swiyu.swiyu_test_wallet.BaseTest;
 import ch.admin.bj.swiyu.swiyu_test_wallet.CompleteEnvironmentTestConfiguration;
-import ch.admin.bj.swiyu.swiyu_test_wallet.config.ImageTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.IssuerVariant;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.UseIssuers;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialConfigurationFixtures;
-import ch.admin.bj.swiyu.swiyu_test_wallet.junit.DisableIfImageTag;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.api_error.ApiErrorAssert;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.WalletBatchEntry;
@@ -36,7 +34,6 @@ class RefreshTokenWithoutRotationTest extends BaseTest {
     @XrayTest(key = "EIDOMNI-1342",
             summary = "Repeated refresh without rotation keeps the refresh token and replaces the access token",
             description = "Sequential baseline for R16: two fresh DPoP proofs use the same refresh token; only the latest access token can renew credentials.")
-    @DisableIfImageTag(issuer = {ImageTags.STABLE}, reason = "Requires renewal support, as do the existing refresh token tests")
     void repeatedRefresh_whenRotationDisabled_thenOnlyLatestAccessTokenCanRenew() {
         // Given
         wallet.setUseDPoP(true);
