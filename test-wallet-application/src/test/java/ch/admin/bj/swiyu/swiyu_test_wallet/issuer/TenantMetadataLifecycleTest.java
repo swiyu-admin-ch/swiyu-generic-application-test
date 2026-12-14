@@ -14,7 +14,6 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.UseWallet;
 import com.nimbusds.jose.crypto.ECDSAVerifier;
 import com.nimbusds.jwt.SignedJWT;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
@@ -91,12 +90,14 @@ class TenantMetadataLifecycleTest extends BaseTest {
         issuerManager.verifyStatus(offer.getManagementId(), CredentialStatusType.REVOKED);
     }
 
-    @ParameterizedTest(name = "transition={0}, offer={1}")
+    // EIDOMNI-1651 supersedes the original Xray expectation for revoked families.
+    // The offer stays ISSUED, but its tenant must stop serving signed metadata.
+    @ParameterizedTest(name = "transition={0}, offer={1}, metadata retired={2}")
     @CsvSource(textBlock = """
             EXPIRED,   EXPIRED,   true
             CANCELLED, CANCELLED, true
             ISSUED,    ISSUED,    false
-            REVOKED,   ISSUED,    false
+            REVOKED,   ISSUED,    true
             """)
     @XrayTest(key = "EIDOMNI-1557",
             summary = "Credential Issuer retires expired or cancelled tenant metadata and preserves issued metadata",

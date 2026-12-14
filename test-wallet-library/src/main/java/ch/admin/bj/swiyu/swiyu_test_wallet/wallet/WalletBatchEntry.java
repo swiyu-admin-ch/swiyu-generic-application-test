@@ -4,6 +4,7 @@ import ch.admin.bj.swiyu.gen.verifier.model.DcqlClaimDto;
 import ch.admin.bj.swiyu.gen.verifier.model.RequestObject;
 import ch.admin.bj.swiyu.swiyu_test_wallet.util.ECCryptoSupport;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.credential.HeldCredential;
+import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.credential.HolderKey;
 import com.nimbusds.jose.jwk.Curve;
 import com.nimbusds.jose.jwk.ECKey;
 import com.nimbusds.jose.jwk.KeyUse;
@@ -32,7 +33,7 @@ public class WalletBatchEntry extends WalletEntry {
     private final List<StoredCredential> issuedCredentials = new ArrayList<>();
 
     // A collected credential retains its own holder binding even after a new proof batch is generated.
-    private record StoredCredential(String sdJwt, KeyPair holderKey, ECKey holderPublicKey) { }
+    private record StoredCredential(String sdJwt, HolderKey holderKey) { }
 
     public WalletBatchEntry(Wallet wallet) {
         super(wallet);
@@ -41,10 +42,10 @@ public class WalletBatchEntry extends WalletEntry {
     /** The credential at {@code index} with the holder key it is bound to. */
     public HeldCredential heldCredential(final int index) {
         final var stored = issuedCredentials.get(index);
-        if (stored.holderKey() == null || stored.holderPublicKey() == null) {
+        if (stored.holderKey() == null) {
             throw new IllegalStateException("No supported holder key is stored for credential at index " + index);
         }
-        return new HeldCredential(stored.sdJwt(), stored.holderKey(), stored.holderPublicKey());
+        return new HeldCredential(stored.sdJwt(), stored.holderKey());
     }
 
     /** Every credential this issuance produced, each with its holder key. */
@@ -83,6 +84,7 @@ public class WalletBatchEntry extends WalletEntry {
     // Each holder needs an independent key and a builder bound to that key.
     @SuppressWarnings("PMD.AvoidInstantiatingObjectsInLoops")
     public void generateHolderKeys(int count) {
+        proofs.clear();
         holderKeyPairs.clear();
         holderPublicKeys.clear();
 
@@ -156,7 +158,7 @@ public class WalletBatchEntry extends WalletEntry {
     /** Puts {@code credential} in place of the one at {@code index}, to present something other than what was issued. */
     public void replaceIssuedCredential(final int index, final String credential) {
         final var original = issuedCredentials.get(index);
-        issuedCredentials.set(index, new StoredCredential(credential, original.holderKey(), original.holderPublicKey()));
+        issuedCredentials.set(index, new StoredCredential(credential, original.holderKey()));
     }
 
     public void clearIssuedCredentials() {
@@ -191,32 +193,37 @@ public class WalletBatchEntry extends WalletEntry {
     }
 
     private StoredCredential credentialWithBinding(String jwt) {
-        final int holderIndex = matchingHolderIndex(readHolderPublicKey(jwt));
-        return holderIndex < 0
-                ? new StoredCredential(jwt, null, null)
-                : new StoredCredential(jwt, holderKeyPairs.get(holderIndex), holderPublicKeys.get(holderIndex));
+        return new StoredCredential(jwt, matchingHolderKey(readHolderPublicKey(jwt)));
     }
 
-    private int matchingHolderIndex(ECKey boundKey) {
-        if (boundKey != null) {
-            for (int i = 0; i < holderPublicKeys.size(); i++) {
-                final var candidate = holderPublicKeys.get(i);
-                if (boundKey.getCurve().equals(candidate.getCurve())
-                        && boundKey.getX().equals(candidate.getX()) && boundKey.getY().equals(candidate.getY())) {
-                    return i;
-                }
+    private HolderKey matchingHolderKey(JWK boundKey) {
+        if (boundKey == null || boundKey.isPrivate()) {
+            return null;
+        }
+        // Match public key material, including kty and crv. A kid and the proof order are not binding.
+        final var required = boundKey.getRequiredParams();
+        if (!proofs.isEmpty()) {
+            return proofs.stream()
+                    .map(JwtProof::holderKey)
+                    .filter(key -> key.publicKey().getRequiredParams().equals(required))
+                    .findFirst()
+                    .orElse(null);
+        }
+        // Locally supplied credentials can be added without a Credential Request.
+        for (int i = 0; i < holderPublicKeys.size(); i++) {
+            if (holderPublicKeys.get(i).getRequiredParams().equals(required)) {
+                return new HolderKey.P256(holderKeyPairs.get(i), holderPublicKeys.get(i));
             }
         }
-        return -1;
+        return null;
     }
 
-    private ECKey readHolderPublicKey(String sdJwt) {
+    private JWK readHolderPublicKey(String sdJwt) {
         try {
             final var claims = SignedJWT.parse(sdJwt.split("~", 2)[0]).getJWTClaimsSet();
             final var confirmation = claims.getJSONObjectClaim("cnf");
-            if (confirmation != null && confirmation.containsKey("jwk")
-                    && JWK.parse(JSONObjectUtils.getJSONObject(confirmation, "jwk")) instanceof ECKey key) {
-                return key.toPublicJWK();
+            if (confirmation != null && confirmation.containsKey("jwk")) {
+                return JWK.parse(JSONObjectUtils.getJSONObject(confirmation, "jwk"));
             }
         } catch (ParseException | IllegalArgumentException e) {
             log.debug("Credential does not contain a supported holder public key");

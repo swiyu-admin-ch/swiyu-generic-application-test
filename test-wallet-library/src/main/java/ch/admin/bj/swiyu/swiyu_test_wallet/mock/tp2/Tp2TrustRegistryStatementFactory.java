@@ -290,6 +290,7 @@ final class Tp2TrustRegistryStatementFactory {
                         expiresAt()
                 )
                 .withStatus(0, trustStatusListUri())
+                .withJti(UUID.randomUUID().toString())
                 .addNonCompliantActor(
                         new NcTlsBuilder.NonCompliantActorBuilder(
                                 TP2_BAD_ACTOR_SUBJECT,
