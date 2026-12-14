@@ -262,7 +262,6 @@ class IssuanceKeyAttestationTest extends BaseTest {
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCI_I1_ISSUING_VERIFIABLE_CREDENTIALS)
     @Tag(ReportingTags.UCI_I1A_CREATE_VERIFIABLE_CREDENTIALS)
-    @Disabled("Bug ticket : EIDOMNI-1416")
     void boundNonDeferredCredential_whenAttestationDidIsOutsideBaseRegistry_thenRejectedWithoutResolution() {
         // Given
         final URI registryEntry = URI.create(
