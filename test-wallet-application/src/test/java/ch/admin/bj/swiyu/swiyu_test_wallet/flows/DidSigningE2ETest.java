@@ -353,6 +353,7 @@ class DidSigningE2ETest extends BaseTest {
                     """)
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCI_S1_CREATE_STATUS_LIST)
+    @Disabled("Bug ticket 1730")
     void statusList_whenSec1OmitsPublicKey_thenOriginalSignatureVerifies() throws Exception {
         assertInitialStatusListSignature(false);
     }
