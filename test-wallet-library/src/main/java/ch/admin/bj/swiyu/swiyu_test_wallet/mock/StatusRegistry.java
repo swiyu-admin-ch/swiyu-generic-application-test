@@ -153,9 +153,11 @@ final class StatusRegistry {
         if (issuerDid == null) {
             return Optional.empty();
         }
-        return actors.issuer(issuerDid).map(issuer -> originalTokenLists.contains(statusListId)
-                ? publishedStatusLists.getOrDefault(statusListId, EMPTY_LIST).compactJwt()
-                : signedStatusListToken(statusListId, issuer));
+        return actors.issuer(issuerDid)
+                .map(issuer -> originalTokenLists.contains(statusListId)
+                        ? publishedStatusLists.getOrDefault(statusListId, EMPTY_LIST).compactJwt()
+                        : signedStatusListToken(statusListId, issuer))
+                .map(token -> corruptStatusListSignature ? corruptJwtSignature(token) : token);
     }
 
     void setCurrent(final String issuerDid, final String statusList) {
@@ -302,10 +304,7 @@ final class StatusRegistry {
 
             signedJWT.sign(signer);
 
-            final String serializedStatusList = signedJWT.serialize();
-            return corruptStatusListSignature
-                    ? corruptJwtSignature(serializedStatusList)
-                    : serializedStatusList;
+            return signedJWT.serialize();
         } catch (JOSEException e) {
             throw new IllegalStateException("Cannot sign the status list token", e);
         }

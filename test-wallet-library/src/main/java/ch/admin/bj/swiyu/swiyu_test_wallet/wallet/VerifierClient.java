@@ -103,7 +103,9 @@ final class VerifierClient {
         }
         validateSwissRequestParameters(payload);
         final RequestObject request = objectMapper.treeToValue(payload, RequestObject.class);
-        return new VerifiedVerificationRequest(request, payload.path("dcql_query"));
+        return new VerifiedVerificationRequest(request, payload.path("dcql_query"),
+                payload.has("iat") ? payload.path("iat").asLong() : null,
+                payload.has("exp") ? payload.path("exp").asLong() : null);
     }
 
     private static void validateClientIdentifier(String clientId, String outerClientId, TrustedWalletSigner signer) {

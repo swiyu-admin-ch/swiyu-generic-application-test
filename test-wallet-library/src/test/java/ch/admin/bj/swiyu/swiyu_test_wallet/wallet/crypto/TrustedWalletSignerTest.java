@@ -8,6 +8,7 @@ import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.ECDSASigner;
 import com.nimbusds.jose.crypto.Ed25519Signer;
 import com.nimbusds.jose.jwk.Curve;
+import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.gen.ECKeyGenerator;
 import com.nimbusds.jose.jwk.gen.OctetKeyPairGenerator;
 import com.nimbusds.jose.util.Base64URL;
@@ -17,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.security.GeneralSecurityException;
 import java.security.KeyPairGenerator;
@@ -72,6 +74,7 @@ class TrustedWalletSignerTest {
         final String tampered = compactJwt.substring(0, compactJwt.lastIndexOf('.') + 1) + Base64URL.encode(signature);
         final var trustedSigner = new TrustedWalletSigner(KID, publicKey);
 
+        assertThat(JdkSignature.verifies(SignedJWT.parse(tampered), trustedSigner.publicKey())).isFalse();
         assertThatThrownBy(() -> trustedSigner.verify(tampered, JWT_TYPE, PROFILE))
                 .as("Reject a modified %s signature with the correct key identifier", algorithm)
                 .isInstanceOf(IllegalStateException.class);
@@ -84,11 +87,45 @@ class TrustedWalletSignerTest {
         final var otherEcKey = new ECKeyGenerator(Curve.P_256).generate().toPublicJWK();
         final var otherEdKey = new OctetKeyPairGenerator(Curve.Ed25519).generate().toPublicJWK();
 
+        assertThat(JdkSignature.verifies(SignedJWT.parse(compactJwt), otherEcKey)).isFalse();
+        assertThat(JdkSignature.verifies(SignedJWT.parse(compactJwt), otherEdKey)).isFalse();
         assertThatThrownBy(() -> new TrustedWalletSigner(KID, otherEcKey).verify(compactJwt, JWT_TYPE, PROFILE))
                 .as("A different P-256 key cannot verify the %s signature", algorithm)
                 .isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> new TrustedWalletSigner(KID, otherEdKey).verify(compactJwt, JWT_TYPE, PROFILE))
                 .as("A different Ed25519 key cannot verify the %s signature", algorithm)
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @ParameterizedTest(name = "{0} missing key reference and unexpected protocol headers")
+    @ValueSource(strings = {"ES256", "Ed25519"})
+    void signedDocument_whenHeadersDoNotIdentifyTheExpectedDocument_thenRejects(final String algorithm)
+            throws Exception {
+        final var alg = JWSAlgorithm.parse(algorithm);
+        final var key = signingKey(alg);
+        final var type = new JOSEObjectType(JWT_TYPE);
+        final var withoutKid = new JWSHeader.Builder(alg).type(type).customParam("profile_version", PROFILE).build();
+        final var withoutType = new JWSHeader.Builder(alg).keyID(KID).customParam("profile_version", PROFILE).build();
+        final var withoutProfile = new JWSHeader.Builder(alg).keyID(KID).type(type).build();
+
+        assertRejectedHeader(key, withoutKid);
+        assertRejectedHeader(key, withoutType);
+        assertRejectedHeader(key, withoutProfile);
+    }
+
+    private JWK signingKey(final JWSAlgorithm algorithm) throws JOSEException {
+        return JWSAlgorithm.ES256.equals(algorithm)
+                ? new ECKeyGenerator(Curve.P_256).generate()
+                : new OctetKeyPairGenerator(Curve.Ed25519).generate();
+    }
+
+    private void assertRejectedHeader(final JWK key, final JWSHeader header) throws JOSEException {
+        final var signer = new TrustedWalletSigner(KID, key);
+        final var jwt = new SignedJWT(header, new JWTClaimsSet.Builder().build());
+        jwt.sign(JWSAlgorithm.ES256.equals(header.getAlgorithm())
+                ? new ECDSASigner(key.toECKey()) : new Ed25519Signer(key.toOctetKeyPair()));
+        assertThat(JdkSignature.verifies(jwt, key.toPublicJWK())).isTrue();
+        assertThatThrownBy(() -> signer.verify(jwt.serialize(), JWT_TYPE, PROFILE))
                 .isInstanceOf(IllegalStateException.class);
     }
 

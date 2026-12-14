@@ -73,7 +73,8 @@ public record TrustedWalletSigner(String keyId, JWK publicKey) {
                 || header.getType() == null || !jwtType.equals(header.getType().getType())
                 || !profileVersion.equals(header.getCustomParam("profile_version"))
                 || !keyId.equals(header.getKeyID())
-                || !jwt.verify(signatureVerifier())) {
+                || !jwt.verify(signatureVerifier())
+                || !JdkSignature.verifies(jwt, publicKey)) {
             throw new IllegalStateException("Signed document does not match the trusted signer or Swiss profile");
         }
     }

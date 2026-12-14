@@ -30,6 +30,8 @@ public class WalletBatchEntry extends WalletEntry {
     private final List<KeyPair> holderKeyPairs = new ArrayList<>();
     private final List<ECKey> holderPublicKeys = new ArrayList<>();
     private final List<JwtProof> proofs = new ArrayList<>();
+    @Setter(lombok.AccessLevel.NONE)
+    private List<String> lastRequestProofs = List.of();
     private final List<StoredCredential> issuedCredentials = new ArrayList<>();
 
     // A collected credential retains its own holder binding even after a new proof batch is generated.
@@ -141,6 +143,12 @@ public class WalletBatchEntry extends WalletEntry {
 
     public List<String> getProofsAsJwt() {
         return proofs.stream().map(JwtProof::toJwt).toList();
+    }
+
+    /** Capture the exact compact proofs included in the request before any encryption. */
+    List<String> serializeRequestProofs() {
+        lastRequestProofs = getProofsAsJwt();
+        return lastRequestProofs;
     }
 
     /** Read-only view; deliberate replacement of a proof batch uses {@link #setProofsFromJwt(List)}. */

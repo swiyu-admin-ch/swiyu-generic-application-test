@@ -103,6 +103,11 @@ public final class Tp2TrustStatementRouteSupport {
         this.responseFactory = new Tp2MockServerResponseFactory(objectMapper);
     }
 
+    /** Call before registering routes to require a new status list fetch for this scenario. */
+    public void isolateStatusList() {
+        statementFactory.isolateStatusList();
+    }
+
     public void registerIssuerSuccess(Duration lifetime) {
         registerIssuerSuccess(lifetime, PROTECTED_VCT);
     }

@@ -51,6 +51,7 @@ final class Tp2TrustRegistryStatementFactory {
     private final TrustConfig trustConfig;
     private final VerifierConfig verifierConfig;
     private final Tp2TrustStatementAlgorithm signatureAlgorithm;
+    private String statusListLocation = TP2_STATUS_LIST_URI;
     private final Map<String, PublishedVerificationQueryPublicStatement> publishedVerificationQueryPublicStatements =
             new HashMap<>();
 
@@ -329,11 +330,11 @@ final class Tp2TrustRegistryStatementFactory {
                         .issueTime(Date.from(issuedAt()))
                         .expirationTime(Date.from(expiresAt()))
                         .claim("status_list", Map.of(
-                                "bits", "2",
+                                "bits", 2,
                                 "lst", TP2_STATUS_LIST_BITS
                         ))
                         .build(),
-                false
+                "swiss-profile-vc:1.0.0"
         );
     }
 
@@ -393,15 +394,19 @@ final class Tp2TrustRegistryStatementFactory {
         return Instant.now().minus(ISSUED_AT_CLOCK_SKEW_CUSHION).truncatedTo(ChronoUnit.SECONDS);
     }
 
+    void isolateStatusList() {
+        statusListLocation = TP2_STATUS_LIST_URI.replace(".jwt", "-" + UUID.randomUUID() + ".jwt");
+    }
+
     String trustStatusListPath() {
         return URI.create(trustStatusListUri()).getPath();
     }
 
     private String trustStatusListUri() {
         if (signatureAlgorithm == Tp2TrustStatementAlgorithm.ES256) {
-            return TP2_STATUS_LIST_URI;
+            return statusListLocation;
         }
-        return TP2_STATUS_LIST_URI.replace(
+        return statusListLocation.replace(
                 ".jwt",
                 "-" + signatureAlgorithm.name().toLowerCase(Locale.ROOT) + ".jwt"
         );
@@ -441,7 +446,7 @@ final class Tp2TrustRegistryStatementFactory {
             claimsBuilder.jwtID(jti);
         }
         claims.forEach(claimsBuilder::claim);
-        return createSignedJwt(VQPS_TYPE, claimsBuilder.build(), true);
+        return createSignedJwt(VQPS_TYPE, claimsBuilder.build(), TP2_PROFILE_VERSION);
     }
 
     private Map<String, Object> verificationRequest(String scope, Map<String, Object> query) {
@@ -625,14 +630,12 @@ final class Tp2TrustRegistryStatementFactory {
         }
     }
 
-    private String createSignedJwt(String type, JWTClaimsSet claimsSet, boolean includeProfileVersion) {
+    private String createSignedJwt(String type, JWTClaimsSet claimsSet, String profileVersion) {
         try {
             final JWSHeader.Builder headerBuilder = new JWSHeader.Builder(jwsAlgorithm())
                     .keyID(trustKeyId())
-                    .type(new JOSEObjectType(type));
-            if (includeProfileVersion) {
-                headerBuilder.customParam("profile_version", TP2_PROFILE_VERSION);
-            }
+                    .type(new JOSEObjectType(type))
+                    .customParam("profile_version", profileVersion);
 
             SignedJWT statement = new SignedJWT(headerBuilder.build(), claimsSet);
             statement.sign(trustSigner());

@@ -69,11 +69,11 @@ class Ed25519HolderInteroperabilityE2ETest extends BaseTest {
         entry.setCNonce(wallet.collectCNonce(entry));
         entry.setProofsFromJwt(List.of(JwtProof.ed25519(entry.getIssuerMetadata().getCredentialIssuer(),
                 entry.getCNonce(), holderKey)));
-        assertThat(SignedJWT.parse(entry.getProofsAsJwt().getFirst()).getHeader().getAlgorithm())
-                .isEqualTo(JWSAlgorithm.Ed25519);
 
         // When: collect the issued artifact without re-signing or replacing its holder binding.
         final String credential = wallet.getVerifiableCredentialFromIssuer(entry).getFirst();
+        assertThat(SignedJWT.parse(entry.getLastRequestProofs().getFirst()).getHeader().getAlgorithm())
+                .isEqualTo(JWSAlgorithm.Ed25519);
         CredentialResponseAssert.assertThat(entry.getCredentialResponse()).hasCode(200).isResponseEncrypted();
         issuerManager.verifyStatus(offer.getManagementId(), CredentialStatusType.ISSUED);
         assertThat(SignedJWT.parse(credential.split("~", 2)[0]).getHeader().getAlgorithm()).isEqualTo(JWSAlgorithm.ES256);
