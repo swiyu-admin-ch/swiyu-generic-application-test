@@ -339,7 +339,6 @@ class DidSigningE2ETest extends BaseTest {
     }
 
     @Test
-    @Disabled("Bug ticket : EIDOMNI-1730")
     @XrayTest(key = "EIDOMNI-XXX",
             summary = "Issuer signs the initial status list with an SEC1 key without an embedded public key",
             description = """

@@ -120,7 +120,6 @@ class DidSigningHealthTest extends BaseTest {
     }
 
     @Test
-    @Disabled("Bug ticket : EIDOMNI-1728")
     @XrayTest(key = "EIDOMNI-XXX",
             summary = "Verifier verifies its Ed25519 Request Object signing key",
             description = """
