@@ -90,7 +90,7 @@ class DidSigningE2ETest extends BaseTest {
     @ParameterizedTest(name = "{0} Issuer metadata and SD-JWT")
     @ValueSource(strings = {"ES256", "Ed25519"})
     @XrayTest(
-            key = "EIDOMNI-XXX",
+            key = "EIDOMNI-1765",
             summary = "Credential Issuer signs metadata and a credential with its DID assertion key",
             description = """
                     Given an Issuer with an ES256 or Ed25519 assertion key and a separate status key.
@@ -151,7 +151,7 @@ class DidSigningE2ETest extends BaseTest {
     @ParameterizedTest(name = "{0} Issuer status list")
     @ValueSource(strings = {"ES256", "Ed25519"})
     @XrayTest(
-            key = "EIDOMNI-XXX",
+            key = "EIDOMNI-1724",
             summary = "Credential Issuer signs both status list publications with its configured DID key",
             description = """
                     Given an Issuer with separate status and credential keys.
@@ -198,7 +198,7 @@ class DidSigningE2ETest extends BaseTest {
     @ParameterizedTest(name = "{0} Verifier Request Object")
     @ValueSource(strings = {"ES256", "Ed25519"})
     @XrayTest(
-            key = "EIDOMNI-XXX",
+            key = "EIDOMNI-1766",
             summary = "Verifier signs a Request Object with its DID authentication key",
             description = """
                     Given a Verifier with an ES256 or Ed25519 authentication key and a Wallet holding a credential.
@@ -244,7 +244,7 @@ class DidSigningE2ETest extends BaseTest {
     @ParameterizedTest(name = "Issuer {0}, Verifier {1}")
     @CsvSource({"ES256, ES256", "ES256, Ed25519", "Ed25519, ES256", "Ed25519, Ed25519"})
     @XrayTest(
-            key = "EIDOMNI-XXX",
+            key = "EIDOMNI-1725",
             summary = "Verifier accepts a valid credential and detects revocation using the original Issuer signatures",
             description = """
                     Given independent Issuer and Verifier DIDs with ES256 or Ed25519 keys for both verification methods.
@@ -328,7 +328,7 @@ class DidSigningE2ETest extends BaseTest {
     }
 
     @Test
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1767",
             summary = "An SEC1 P-256 status key with named parameters can sign the initial status list",
             description = """
                     Given a P-256 status key and its matching public key in the Issuer DID.
@@ -343,7 +343,7 @@ class DidSigningE2ETest extends BaseTest {
     }
 
     @Test
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1768",
             summary = "Issuer signs the initial status list with an SEC1 key without an embedded public key",
             description = """
                     Given an SEC1 P-256 private key without the publicKey field and a matching DID public key.
@@ -384,7 +384,7 @@ class DidSigningE2ETest extends BaseTest {
 
     @ParameterizedTest(name = "{0} invalid status signature")
     @ValueSource(strings = {"ES256", "Ed25519"})
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1726",
             summary = "A damaged Issuer status signature causes a failed verification",
             description = """
                     Given a genuine credential and the original published status token.

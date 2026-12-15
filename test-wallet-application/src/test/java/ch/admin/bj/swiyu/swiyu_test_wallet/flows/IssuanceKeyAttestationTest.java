@@ -312,7 +312,7 @@ class IssuanceKeyAttestationTest extends BaseTest {
     }
 
     @Test
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1781",
             summary = "An Ed25519 attestation signed by a different authority key cannot authorize issuance",
             description = """
                     Given the token request uses a valid attestation and the authority publishes an Ed25519 public key.

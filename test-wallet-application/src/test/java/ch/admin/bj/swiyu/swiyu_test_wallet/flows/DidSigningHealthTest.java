@@ -38,7 +38,7 @@ class DidSigningHealthTest extends BaseTest {
 
     @Test
     @XrayTest(
-            key = "EIDOMNI-XXX",
+            key = "EIDOMNI-1769",
             summary = "Credential Issuer verifies its own SD-JWT and status signing keys against its DID",
             description = """
                     Given an Issuer with registry health checks enabled and two distinct signing keys.
@@ -52,7 +52,7 @@ class DidSigningHealthTest extends BaseTest {
     }
 
     @Test
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1770",
             summary = "Credential Issuer verifies its Ed25519 credential and status signing keys",
             description = """
                     Given an Issuer with two Ed25519 keys published in its DID.
@@ -106,7 +106,7 @@ class DidSigningHealthTest extends BaseTest {
 
     @Test
     @XrayTest(
-            key = "EIDOMNI-XXX",
+            key = "EIDOMNI-1771",
             summary = "Verifier verifies its own Request Object signing key against its DID",
             description = """
                     Given a Verifier with a signing key published under authentication.
@@ -120,7 +120,7 @@ class DidSigningHealthTest extends BaseTest {
     }
 
     @Test
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1772",
             summary = "Verifier verifies its Ed25519 Request Object signing key",
             description = """
                     Given a Verifier with an Ed25519 authentication key published in its DID.

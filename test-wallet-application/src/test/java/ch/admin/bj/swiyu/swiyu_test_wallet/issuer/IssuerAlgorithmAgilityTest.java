@@ -54,7 +54,7 @@ class IssuerAlgorithmAgilityTest extends BaseTest {
 
     @ParameterizedTest(name = "{0} proof with {1}")
     @CsvSource({"ES256, SIGNATURE", "Ed25519, SIGNATURE", "ES256, AUDIENCE", "Ed25519, AUDIENCE"})
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1783",
             summary = "Invalid holder proof signatures and audiences prevent issuance for both advertised algorithms",
             description = """
                     Given a valid offer and a fresh nonce for one holder key.

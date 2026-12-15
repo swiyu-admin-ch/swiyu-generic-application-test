@@ -67,7 +67,7 @@ class OfferDataSignatureTest extends BaseTest {
 
     @ParameterizedTest(name = "Business Issuer {0}")
     @ValueSource(strings = {"ES256", "Ed25519"})
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1782",
             summary = "The Issuer checks signed subject data against the Business Issuer key set",
             description = """
                     Given mandatory signed offer data and a separate Business Issuer key.
