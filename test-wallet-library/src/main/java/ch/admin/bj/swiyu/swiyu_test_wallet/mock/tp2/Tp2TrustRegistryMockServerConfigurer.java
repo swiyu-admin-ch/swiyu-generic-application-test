@@ -30,7 +30,6 @@ public final class Tp2TrustRegistryMockServerConfigurer {
             "/api/v2/protected-issuance-trust-list-statement";
     private static final String PROTECTED_ISSUANCE_TRUST_LIST_PATH = "/api/v2/protected-issuance-trust-list";
     private static final String NON_COMPLIANCE_TRUST_LIST_PATH = "/api/v2/non-compliance-trust-list";
-    private static final String TP2_STATUS_LIST_PATH = "/api/v1/statuslist/tp2-trust-statements.jwt";
     private static final String MOCK_OAUTH_ACCESS_TOKEN = "access_token";
 
     private Tp2TrustRegistryMockServerConfigurer() {
@@ -44,7 +43,9 @@ public final class Tp2TrustRegistryMockServerConfigurer {
         Tp2TrustRegistryStatementFactory statementFactory = new Tp2TrustRegistryStatementFactory(
                 issuerConfig,
                 verifierConfig,
-                trustConfig
+                trustConfig,
+                trustConfig.getTrustEd25519AssertKey() == null
+                        ? Tp2TrustStatementAlgorithm.ES256 : Tp2TrustStatementAlgorithm.ED25519
         );
         Tp2MockServerResponseFactory responseFactory = new Tp2MockServerResponseFactory(objectMapper);
 
@@ -328,7 +329,7 @@ public final class Tp2TrustRegistryMockServerConfigurer {
                                                               Tp2TrustRegistryStatementFactory statementFactory,
                                                               Tp2MockServerResponseFactory responseFactory) {
         mockServerClient.when(
-                        request().withMethod("GET").withPath(TP2_STATUS_LIST_PATH),
+                        request().withMethod("GET").withPath(statementFactory.trustStatusListPath()),
                         Times.unlimited(),
                         TimeToLive.unlimited(),
                         10

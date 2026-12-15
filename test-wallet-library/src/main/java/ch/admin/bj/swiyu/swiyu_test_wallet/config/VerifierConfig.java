@@ -9,7 +9,6 @@ import lombok.Setter;
 
 import java.net.URI;
 import java.security.KeyPair;
-import java.security.interfaces.ECPublicKey;
 import java.util.List;
 
 import static ch.admin.bj.swiyu.swiyu_test_wallet.identity.DidLogUtil.createDidLog;
@@ -41,11 +40,11 @@ public class VerifierConfig {
                 HsmExportedKeyLoader.loadHsmResourceKeyPair("02"));
     }
 
-    private static VerifierConfig createVerifierConfig(final URI identifierRegistryUrl,
-                                                       final KeyPair authKeys,
-                                                       final KeyPair assertKeys) {
-
-        var didLog = createDidLog((ECPublicKey) authKeys.getPublic(), (ECPublicKey) assertKeys.getPublic(), identifierRegistryUrl);
+    public static VerifierConfig createVerifierConfig(final URI identifierRegistryUrl,
+                                                      final KeyPair authKeys,
+                                                      final KeyPair assertKeys) {
+        var didLog = createDidLog(KeyUtil.createPublicJwk(authKeys.getPublic()),
+                KeyUtil.createPublicJwk(assertKeys.getPublic()), identifierRegistryUrl);
         var verifierDid = getDidFromDidLog(didLog);
 
         return VerifierConfig.builder()

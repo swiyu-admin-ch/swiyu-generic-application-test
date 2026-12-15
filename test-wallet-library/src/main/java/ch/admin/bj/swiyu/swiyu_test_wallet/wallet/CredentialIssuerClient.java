@@ -542,7 +542,7 @@ final class CredentialIssuerClient {
     String createCredentialRequestPayload(final WalletBatchEntry walletEntry) {
 
         var proofsDto = new ProofsDto();
-        proofsDto.setJwt(walletEntry.getProofsAsJwt());
+        proofsDto.setJwt(walletEntry.serializeRequestProofs());
 
         var metadata = walletEntry.getIssuerMetadata();
         var requestDto = new CreateCredentialRequest()
@@ -712,7 +712,7 @@ final class CredentialIssuerClient {
         final OAuthToken token = batchEntry.getToken();
         final String bearerToken = token.getAccessToken();
         var proofsDto = new ProofsDto();
-        proofsDto.setJwt(batchEntry.getProofsAsJwt());
+        proofsDto.setJwt(batchEntry.serializeRequestProofs());
         var requestDto = new CreateCredentialRequest()
                 .credentialConfigurationId(batchEntry.getCredentialOffer().getCredentialConfiguraionId())
                 .proofs(proofsDto);
