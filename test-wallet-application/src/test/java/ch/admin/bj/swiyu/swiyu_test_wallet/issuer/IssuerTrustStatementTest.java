@@ -14,6 +14,7 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.mock.tp2.Tp2TrustStatementAlgorithm;
 import ch.admin.bj.swiyu.swiyu_test_wallet.mock.tp2.Tp2TrustStatementRouteSupport;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.WalletBatchEntry;
+import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.JdkSignature;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import org.junit.jupiter.api.Tag;
@@ -43,6 +44,7 @@ import static ch.admin.bj.swiyu.swiyu_test_wallet.mock.tp2.Tp2TrustStatementRout
 import static ch.admin.bj.swiyu.swiyu_test_wallet.mock.tp2.Tp2TrustStatementRouteSupport.IssuerTrustStatementTarget.PROTECTED_ISSUANCE_AUTHORIZATION;
 import static ch.admin.bj.swiyu.swiyu_test_wallet.mock.tp2.Tp2TrustStatementRouteSupport.PROTECTED_VCT;
 import static ch.admin.bj.swiyu.swiyu_test_wallet.mock.tp2.Tp2TrustStatementRouteSupport.TP2_PROFILE_VERSION;
+import static ch.admin.bj.swiyu.swiyu_test_wallet.test_support.trust.TrustStatusListAssert.assertResolvedTrustStatus;
 import static ch.admin.bj.swiyu.swiyu_test_wallet.util.PathSupport.toUri;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -91,14 +93,15 @@ class IssuerTrustStatementTest extends BaseTest {
     @Tag(ReportingTags.UCI_W1_EXPOSE_OPENID_WELL_KNOWN_ENDPOINTS)
     @EnabledIfSystemProperty(
             named = "didresolver.version",
-            matches = "2\\.9\\.0",
-            disabledReason = "Requires product images with didresolver 2.9.0; enable with -Ddidresolver.version=2.9.0."
+            matches = "2\\.(?:9|11)\\.0",
+            disabledReason = "Set -Ddidresolver.version to the verified product version (2.9.0 or 2.11.0)."
     )
     void tenantIssuerMetadata_whenTrustStatementsUseAllowedAlgorithm_thenAcceptsBothAlgorithms(
             Tp2TrustStatementAlgorithm algorithm) {
         final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes(algorithm);
 
         // Given
+        tp2Routes.isolateStatusList();
         tp2Routes.registerIssuerSuccess(CACHED_TRUST_STATEMENT_LIFETIME);
 
         try {
@@ -121,6 +124,8 @@ class IssuerTrustStatementTest extends BaseTest {
                     PROTECTED_VCT,
                     algorithm
             );
+            assertResolvedTrustStatus(mockServerClient, metadata.getCredentialIssuerIdentityTrustStatement(),
+                    trustConfigFor(algorithm), expectedTrustKeyId(algorithm));
         } finally {
             tp2Routes.restoreDefaults(issuerConfig, verifierConfig, trustConfig, OBJECT_MAPPER);
         }
@@ -141,8 +146,8 @@ class IssuerTrustStatementTest extends BaseTest {
     @Tag(ReportingTags.UCI_W1_EXPOSE_OPENID_WELL_KNOWN_ENDPOINTS)
     @EnabledIfSystemProperty(
             named = "didresolver.version",
-            matches = "2\\.9\\.0",
-            disabledReason = "Requires product images with didresolver 2.9.0; enable with -Ddidresolver.version=2.9.0."
+            matches = "2\\.(?:9|11)\\.0",
+            disabledReason = "Set -Ddidresolver.version to the verified product version (2.9.0 or 2.11.0)."
     )
     void tenantIssuerMetadata_whenTrustStatementSignatureInvalid_thenRejectsForBothAlgorithms(
             Tp2TrustStatementAlgorithm algorithm,
@@ -198,8 +203,8 @@ class IssuerTrustStatementTest extends BaseTest {
     @Tag(ReportingTags.UCI_W1_EXPOSE_OPENID_WELL_KNOWN_ENDPOINTS)
     @EnabledIfSystemProperty(
             named = "didresolver.version",
-            matches = "2\\.9\\.0",
-            disabledReason = "Requires product images with didresolver 2.9.0; enable with -Ddidresolver.version=2.9.0."
+            matches = "2\\.(?:9|11)\\.0",
+            disabledReason = "Set -Ddidresolver.version to the verified product version (2.9.0 or 2.11.0)."
     )
     void tenantIssuerMetadata_whenTrustStatementAlgorithmAndKeyTypeConflict_thenRejectsWithoutAlgorithmConfusion() {
         final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes(Tp2TrustStatementAlgorithm.ED25519);
@@ -695,6 +700,7 @@ class IssuerTrustStatementTest extends BaseTest {
                                             Tp2TrustStatementAlgorithm algorithm) {
         assertThat(statement.getHeader().getAlgorithm().getName()).isEqualTo(expectedJoseAlgorithm(algorithm));
         assertThat(statement.getHeader().getKeyID()).isEqualTo(expectedTrustKeyId(algorithm));
+        assertThat(JdkSignature.verifies(statement, trustConfigFor(algorithm).assertionPublicKey())).isTrue();
         assertThat(statement.getHeader().getType().toString()).isEqualTo(expectedType);
         assertThat(statement.getHeader().getCustomParam("profile_version")).isEqualTo(TP2_PROFILE_VERSION);
     }

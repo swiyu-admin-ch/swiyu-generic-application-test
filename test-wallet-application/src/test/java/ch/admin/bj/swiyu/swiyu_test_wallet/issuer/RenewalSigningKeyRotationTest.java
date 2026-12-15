@@ -26,7 +26,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
-import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.junit.jupiter.api.condition.EnabledIf;
 import org.mockserver.matchers.MatchType;
 import org.mockserver.matchers.TimeToLive;
 import org.mockserver.matchers.Times;
@@ -62,9 +62,13 @@ import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
 @Import(CompleteEnvironmentTestConfiguration.class)
 @UseIssuers(IssuerVariant.RENEWAL_SIGNING_KEYS)
 @UseWallet(dpop = true, encryption = true, signedMetadata = true)
-@EnabledIfSystemProperty(named = "renewalSigningRotation", matches = "true",
-        disabledReason = "EIDOMNI-1614: enable explicitly while the issuer still signs metadata with the last offer key.")
+@EnabledIf(value = "renewalSigningRotationEnabled", disabledReason = "Bug ticket : EIDOMNI-1614")
 class RenewalSigningKeyRotationTest extends BaseTest {
+
+    // The dedicated rotation workflow opts in explicitly to reproduce EIDOMNI-1614.
+    static boolean renewalSigningRotationEnabled() {
+        return "true".equals(System.getProperty("renewalSigningRotation"));
+    }
 
     @Test
     @DisplayName("EIDOMNI-1614")

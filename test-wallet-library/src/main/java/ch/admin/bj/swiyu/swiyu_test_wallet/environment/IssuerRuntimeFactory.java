@@ -64,14 +64,20 @@ public final class IssuerRuntimeFactory {
      *
      * @return a handle containing the container, clients, keys and active status list
      */
-    @SuppressWarnings("PMD.AvoidCatchingGenericException")
     public IssuerHandle start(final StartRequest request) {
+        return start(request, null);
+    }
+
+    /** Supply the Business Issuer public keys only for scenarios requiring signed offer data. */
+    @SuppressWarnings("PMD.AvoidCatchingGenericException")
+    public IssuerHandle start(final StartRequest request, final String publicOfferJwks) {
         Objects.requireNonNull(request, "request");
         final IssuerVariant variant = request.variant();
         final ManagementAuthConfig managementAuthConfig = supportServices.managementAuth(variant.requiresKeycloak());
 
         mockServices.registerIssuer(request.config());
         final GenericContainer<?> container = createContainer(request, managementAuthConfig);
+        configureSignedOffers(container, publicOfferJwks);
 
         if (variant == IssuerVariant.OFFER_EXPIRATION) {
             container.withEnv("CREDENTIAL_OFFER_EXPIRATION_INTERVAL", "PT1S");
@@ -97,6 +103,13 @@ public final class IssuerRuntimeFactory {
         } catch (RuntimeException | Error failure) {
             stopAfterFailedStart(container, failure);
             throw failure;
+        }
+    }
+
+    private static void configureSignedOffers(final GenericContainer<?> container, final String publicOfferJwks) {
+        if (publicOfferJwks != null) {
+            container.withEnv("JWKS_ALLOWLIST", publicOfferJwks)
+                    .withEnv("DATA_INTEGRITY_ENFORCED", "true");
         }
     }
 

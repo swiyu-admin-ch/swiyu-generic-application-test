@@ -14,9 +14,9 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.sdjwt.SdJwtAssert;
 import ch.admin.bj.swiyu.swiyu_test_wallet.util.JwtSupport;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.JwtProof;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.UseWallet;
-import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.artefact.KeyBindingJwt;
-import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.credential.DisclosureSelector;
+import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.TrustedWalletSigner;
 import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.crypto.Ed25519Verifier;
 import com.nimbusds.jose.jwk.Curve;
 import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.KeyUse;
@@ -56,6 +56,8 @@ class Ed25519HolderInteroperabilityE2ETest extends BaseTest {
     @Tag(ReportingTags.UCV_O2_SUBMIT_VERIFICATION_PRESENTATION)
     void holderAlgorithm_whenBothComponentsAdvertiseEd25519_thenGenuineCredentialCanBePresented() throws Exception {
         // Given
+        wallet.setTrustedCredentialSigner(new TrustedWalletSigner(
+                issuerConfig.getIssuerAssertKeyId(), issuerConfig.getKeyPair().getPublic()));
         final var claims = CredentialSubjectFixtures.completeEmployeeProfile();
         final String configurationId = CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT;
         final var offer = issuerManager.createCredentialOffer(configurationId, claims);
@@ -67,11 +69,11 @@ class Ed25519HolderInteroperabilityE2ETest extends BaseTest {
         entry.setCNonce(wallet.collectCNonce(entry));
         entry.setProofsFromJwt(List.of(JwtProof.ed25519(entry.getIssuerMetadata().getCredentialIssuer(),
                 entry.getCNonce(), holderKey)));
-        assertThat(SignedJWT.parse(entry.getProofsAsJwt().getFirst()).getHeader().getAlgorithm())
-                .isEqualTo(JWSAlgorithm.Ed25519);
 
         // When: collect the issued artifact without re-signing or replacing its holder binding.
         final String credential = wallet.getVerifiableCredentialFromIssuer(entry).getFirst();
+        assertThat(SignedJWT.parse(entry.getLastRequestProofs().getFirst()).getHeader().getAlgorithm())
+                .isEqualTo(JWSAlgorithm.Ed25519);
         CredentialResponseAssert.assertThat(entry.getCredentialResponse()).hasCode(200).isResponseEncrypted();
         issuerManager.verifyStatus(offer.getManagementId(), CredentialStatusType.ISSUED);
         assertThat(SignedJWT.parse(credential.split("~", 2)[0]).getHeader().getAlgorithm()).isEqualTo(JWSAlgorithm.ES256);
@@ -83,12 +85,16 @@ class Ed25519HolderInteroperabilityE2ETest extends BaseTest {
         final var request = wallet.getVerificationRequestObject(verification.getVerificationDeeplink());
         assertThat(request.getClientMetadata().getVpFormatsSupported().getDcPlusSdJwt().getKbJwtAlgValues())
                 .contains("Ed25519");
-        final String selected = DisclosureSelector.select(credential, request.getDcqlQuery().getCredentials().getFirst().getClaims());
-        final String binding = KeyBindingJwt.forPresentation(selected, request.getClientId(), request.getNonce())
-                .signedWithEd25519(holderKey).build();
-        assertThat(SignedJWT.parse(binding).getHeader().getAlgorithm()).isEqualTo(JWSAlgorithm.Ed25519);
+        final String presentation = entry.createSelectiveDisclosurePresentationForSdJwtIndex(0, request);
+        final int bindingStart = presentation.lastIndexOf('~') + 1;
+        final String selected = presentation.substring(0, bindingStart);
+        final var binding = SignedJWT.parse(presentation.substring(bindingStart));
+        assertThat(binding.getHeader().getAlgorithm())
+                .isEqualTo(JWSAlgorithm.Ed25519);
+        assertThat(binding.verify(new Ed25519Verifier(holderKey.toPublicJWK())))
+                .isTrue();
         SdJwtAssert.assertThat(selected).hasExactlyInAnyOrderDisclosures(Map.of("name", claims.get("name")));
-        wallet.respondToVerification(request, selected + binding);
+        wallet.respondToVerification(request, presentation);
 
         // Then
         final var result = verifierManager.verifyState(verification.getId(), VerificationStatus.SUCCESS);

@@ -3,6 +3,7 @@ package ch.admin.bj.swiyu.swiyu_test_wallet.wallet;
 import ch.admin.bj.swiyu.jwtutil.JwtUtil;
 import ch.admin.bj.swiyu.swiyu_test_wallet.config.MockAttestationAuthority;
 import ch.admin.bj.swiyu.swiyu_test_wallet.util.ECCryptoSupport;
+import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.credential.HolderKey;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.AttestationFactory;
 import com.nimbusds.jose.*;
 import com.nimbusds.jose.crypto.Ed25519Signer;
@@ -80,6 +81,14 @@ public class JwtProof {
             final OctetKeyPair keyPair
     ) {
         return new JwtProof(credentialIssuerURI, cNonce, keyPair);
+    }
+
+    /** Use the key that signed the proof, independent of any optional key attestation. */
+    HolderKey holderKey() {
+        if (ed25519KeyPair != null) {
+            return new HolderKey.Ed25519(ed25519KeyPair);
+        }
+        return new HolderKey.P256(keyPair, ECCryptoSupport.toPublicJwk(keyPair.getPublic(), null));
     }
 
     public String toJwt() {
