@@ -135,8 +135,6 @@ class IssuanceKeyAttestationTest extends BaseTest {
     @Tag(ReportingTags.HAPPY_PATH)
     @Tag(ReportingTags.UCI_I1_ISSUING_VERIFIABLE_CREDENTIALS)
     @Tag(ReportingTags.UCI_I1A_CREATE_VERIFIABLE_CREDENTIALS)
-    @EnabledIfSystemProperty(named = "ed25519KeyAttestation", matches = "true",
-            disabledReason = "EIDOMNI-1655 requires an issuer image with Ed25519 attestation support")
     void boundCredential_whenTrustedAuthoritySignsAttestationWithEd25519_thenIssued()
             throws JOSEException, ParseException {
         // Given
