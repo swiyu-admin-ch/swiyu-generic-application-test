@@ -76,12 +76,8 @@ class VerifierKeyBindingValidationE2ETest extends BaseTest {
         final RequestObject requestObject = wallet.getVerificationRequestObject(
                 verification.getVerificationDeeplink()
         );
-        final KeyBindingJwt.Builder keyBinding = KeyBindingJwt.forPresentation(
-                        heldCredential.sdJwt(),
-                        requestObject.getClientId(),
-                        requestObject.getNonce()
-                )
-                .signedWith(heldCredential.holderKey());
+        final KeyBindingJwt.Builder keyBinding = heldCredential.holderKey().sign(KeyBindingJwt.forPresentation(
+                heldCredential.sdJwt(), requestObject.getClientId(), requestObject.getNonce()));
         final String presentation = heldCredential.sdJwt()
                 + deviation.apply(keyBinding, heldCredential).build();
         final int callbacksBefore = awaitStableVerifierCallbacks();

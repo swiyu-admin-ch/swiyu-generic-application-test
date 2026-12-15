@@ -2,15 +2,23 @@ package ch.admin.bj.swiyu.swiyu_test_wallet.wallet;
 
 import ch.admin.bj.swiyu.gen.issuer.model.IssuerMetadata;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.credential.HeldCredential;
+import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.credential.HolderKey;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.TrustedWalletSigner;
 import com.google.gson.JsonObject;
-import java.util.List;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.crypto.Ed25519Verifier;
+import com.nimbusds.jose.jwk.Curve;
+import com.nimbusds.jose.jwk.OctetKeyPair;
+import com.nimbusds.jose.jwk.gen.OctetKeyPairGenerator;
 import com.nimbusds.jwt.SignedJWT;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.client.RestClient;
 
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class HeldCredentialTest {
 
@@ -36,7 +44,7 @@ class HeldCredentialTest {
         assertThat(second.holderPublicKey())
                 .isEqualTo(entry.getHolderPublicKeys().get(1));
         assertThat(second.holderKey())
-                .isEqualTo(entry.getHolderKeyPairs().get(1));
+                .isEqualTo(new HolderKey.P256(entry.getHolderKeyPairs().get(1), entry.getHolderPublicKeys().get(1)));
     }
 
     @Test
@@ -48,9 +56,10 @@ class HeldCredentialTest {
         assertThat(presentation)
                 .startsWith(issued.serialized());
         final SignedJWT keyBinding = SignedJWT.parse(presentation.substring(issued.serialized().length()));
-        assertThat(keyBinding.verify(new com.nimbusds.jose.crypto.ECDSAVerifier(second.holderPublicKey())))
+        assertThat(keyBinding.verify(new com.nimbusds.jose.crypto.ECDSAVerifier(second.holderPublicKey().toECKey())))
                 .isTrue();
     }
+
     @Test
     void heldCredentials_whenOrderDiffersAndAnotherProofBatchIsGenerated_thenOriginalBindingsArePreserved() {
         final var firstBatchKeys = List.copyOf(entry.getHolderKeyPairs());
@@ -67,9 +76,62 @@ class HeldCredentialTest {
 
         assertThat(entry.heldCredentials())
                 .extracting(HeldCredential::holderKey)
-                .containsExactly(firstBatchKeys.get(1), firstBatchKeys.get(0), entry.getHolderKeyPairs().getFirst());
+                .containsExactly(
+                        new HolderKey.P256(firstBatchKeys.get(1), firstBatchPublicKeys.get(1)),
+                        new HolderKey.P256(firstBatchKeys.get(0), firstBatchPublicKeys.get(0)),
+                        new HolderKey.P256(entry.getHolderKeyPairs().getFirst(), entry.getHolderPublicKeys().getFirst()));
         assertThat(entry.getIssuedCredentials())
                 .containsExactly(second, first, renewed);
+    }
+
+    @Test
+    void collectedCredential_whenBoundToSecondEd25519Proof_thenPresentationRetainsThatKey() throws Exception {
+        final var first = new OctetKeyPairGenerator(Curve.Ed25519).generate();
+        final var second = new OctetKeyPairGenerator(Curve.Ed25519).generate();
+        entry.setProofsFromJwt(List.of(JwtProof.ed25519(TestSdJwtVc.ISSUER_DID, "nonce", first),
+                JwtProof.ed25519(TestSdJwtVc.ISSUER_DID, "nonce", second)));
+        final var credential = TestSdJwtVc.issueFor(second.toPublicJWK());
+        prepareStrictCollection(credential);
+
+        entry.storeReceivedCredential(credential.serialized());
+        entry.generateHolderKeys(1);
+
+        final var presentation = entry.heldCredential(0).present("client", "presentation-nonce");
+        assertThat(presentation)
+                .startsWith(credential.serialized());
+        final var binding = SignedJWT.parse(presentation.substring(credential.serialized().length()));
+        assertThat(binding.getHeader().getAlgorithm())
+                .isEqualTo(JWSAlgorithm.Ed25519);
+        assertThat(binding.verify(new Ed25519Verifier(second.toPublicJWK())))
+                .isTrue();
+    }
+
+    @Test
+    void collectedCredential_whenEd25519KeyWasNotProven_thenStrictCollectionRejectsIt() throws Exception {
+        final var holder = new OctetKeyPairGenerator(Curve.Ed25519).keyID("shared-id").generate();
+        final var other = new OctetKeyPairGenerator(Curve.Ed25519).keyID("shared-id").generate();
+        entry.setProofsFromJwt(List.of(JwtProof.ed25519(TestSdJwtVc.ISSUER_DID, "nonce", holder)));
+        final var credential = TestSdJwtVc.issueFor(other.toPublicJWK());
+        prepareStrictCollection(credential);
+
+        assertThatThrownBy(() -> entry.storeReceivedCredential(credential.serialized()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("holder key");
+        assertThat(entry.getIssuedCredentials())
+                .isEmpty();
+    }
+
+    @Test
+    void collectedCredential_whenEd25519ProofReplacesGeneratedP256Key_thenWalletRejectsTheUnusedKey() throws Exception {
+        final var holder = new OctetKeyPairGenerator(Curve.Ed25519).generate();
+        entry.setProofsFromJwt(List.of(JwtProof.ed25519(TestSdJwtVc.ISSUER_DID, "nonce", holder)));
+        prepareStrictCollection(issued);
+
+        assertThatThrownBy(() -> entry.storeReceivedCredential(issued.serialized()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("holder key");
+        assertThat(entry.getIssuedCredentials())
+                .isEmpty();
     }
 
     @Test
@@ -82,20 +144,24 @@ class HeldCredentialTest {
         assertThat(entry.getHolderPublicKeys())
                 .hasSize(1);
     }
+
     @Test
-    void collectedCredential_whenIssuedWithTrustedKeyAndAdvertisedVct_thenWalletStoresItsBinding() throws Exception {
-        final var wallet = entry.getWallet();
-        wallet.setTrustedCredentialSigner(new TrustedWalletSigner(TestSdJwtVc.ISSUER_KID,
-                issued.issuerPublicKey().toECPublicKey()));
-        final var configuration = new JsonObject();
-        configuration.addProperty("vct", TestSdJwtVc.VCT);
-        entry.setCredentialConfigurationSupported(configuration);
-        entry.clearIssuedCredentials();
+    void collectedCredential_whenIssuedWithTrustedKeyAndAdvertisedVct_thenWalletStoresItsBinding() {
+        prepareStrictCollection(issued);
 
         entry.storeReceivedCredential(issued.serialized());
 
         assertThat(entry.heldCredentials())
-                .containsExactly(new HeldCredential(issued.serialized(), entry.getHolderKeyPairs().get(1),
-                        entry.getHolderPublicKeys().get(1)));
+                .containsExactly(new HeldCredential(issued.serialized(),
+                        new HolderKey.P256(entry.getHolderKeyPairs().get(1), entry.getHolderPublicKeys().get(1))));
+    }
+
+    private void prepareStrictCollection(TestSdJwtVc credential) {
+        entry.clearIssuedCredentials();
+        entry.getWallet().setTrustedCredentialSigner(new TrustedWalletSigner(
+                TestSdJwtVc.ISSUER_KID, credential.issuerPublicKey()));
+        final var configuration = new JsonObject();
+        configuration.addProperty("vct", TestSdJwtVc.VCT);
+        entry.setCredentialConfigurationSupported(configuration);
     }
 }

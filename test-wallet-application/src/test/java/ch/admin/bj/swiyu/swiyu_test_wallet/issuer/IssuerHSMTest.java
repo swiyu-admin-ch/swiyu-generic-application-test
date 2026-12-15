@@ -728,8 +728,6 @@ class IssuerHSMTest extends BaseTest {
     }
 
     @Test
-    @Disabled("EIDOMNI-1323: awaiting the tenant metadata retirement concept; "
-            + "the issuer still returns HTTP 500 instead of 410 after signing-key deletion.")
     @XrayTest(key = "EIDOMNI-1558",
             summary = "Credential Issuer retires tenant metadata before accessing a deleted HSM signing key",
             description = """

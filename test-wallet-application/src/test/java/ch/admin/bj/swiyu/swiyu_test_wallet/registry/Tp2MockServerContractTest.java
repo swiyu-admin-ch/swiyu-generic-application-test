@@ -1018,9 +1018,10 @@ class Tp2MockServerContractTest extends BaseTest {
 
         assertThat(statusList.getHeader().getType().toString()).isEqualTo("statuslist+jwt");
         assertThat(statusList.getHeader().getKeyID()).isEqualTo(trustConfig.getTrustAssertKeyId());
-        assertThat(statusList.getHeader().getCustomParam("profile_version")).isNull();
+        assertThat(statusList.getHeader().getCustomParam("profile_version")).isEqualTo("swiss-profile-vc:1.0.0");
         assertThat(statusList.getJWTClaimsSet().getIssuer()).isEqualTo(trustConfig.getTrustDid());
-        assertThat(statusList.getJWTClaimsSet().getJSONObjectClaim("status_list")).containsKeys("bits", "lst");
+        assertThat(statusList.getJWTClaimsSet().getJSONObjectClaim("status_list"))
+                .containsKeys("bits", "lst").containsEntry("bits", 2L);
     }
 
     private void assertUuidV4(String value) {
