@@ -344,6 +344,8 @@ EOF
         cat >> "$override" <<EOF
   mockserver:
     image: $mock_image
+    ports:
+      - "127.0.0.1::1080"
     environment:
       MOCKSERVER_INITIALIZATION_JSON_PATH: /config/init.json
     volumes:
@@ -445,13 +447,16 @@ case "$component" in
 
         phase=wallet-flow
         printf '[Sample flow] Starting the OID4VCI issuance and OID4VP presentation\n'
-        flow_options=(-Dsample.live=false)
+        flow_options=(-Dsample.live="$live")
         if "$live"; then
-            flow_options=(-Dsample.live=true -Dsample.status-list-state="$live_state_dir/status-list.id")
+            flow_options+=(-Dsample.status-list-state="$live_state_dir/status-list.id" \
+                -Dsample.verifier.did="$VERIFIER_DID" -Dsample.verifier.key.id="$DID_VERIFICATION_METHOD")
+        else
+            registry_address=$("${compose[@]}" port mockserver 1080)
+            flow_options+=(-Dsample.registry.url="http://$registry_address")
         fi
         if "$trusted"; then
-            flow_options+=(-Dsample.trusted=true -Dsample.verifier.did="$VERIFIER_DID" \
-                -Dsample.issuer.key.id="$DID_SDJWT_VERIFICATION_METHOD" -Dsample.verifier.key.id="$DID_VERIFICATION_METHOD")
+            flow_options+=(-Dsample.trusted=true -Dsample.issuer.key.id="$DID_SDJWT_VERIFICATION_METHOD")
         fi
         (
             cd -- "$repo_root"

@@ -51,6 +51,14 @@ final class SampleTrustChecks {
         return new TrustedWalletSigner(keyId, resolveKey(did, keyId).toECPublicKey());
     }
 
+    TrustedWalletSigner verifierSigner(String expectedDid, String keyId) throws Exception {
+        assertThat(keyId).startsWith(expectedDid + "#");
+        try (var did = new Did(expectedDid)) {
+            final var log = fetch(URI.create(did.getUrl()), IDENTIFIER_HOST, "application/jsonl+json, */*");
+            return new TrustedWalletSigner(keyId, PublishedDidKeys.resolve(did, log, keyId, "authentication"));
+        }
+    }
+
     /** Verify the Identity Trust Statement and its own signed status list (not merely presence of the JWT). */
     void verifyIdentity(String compact, String subject) throws Exception {
         final var statement = verifyStatement(compact, TRUST_DID, IDENTITY_TYPE, subject, true);

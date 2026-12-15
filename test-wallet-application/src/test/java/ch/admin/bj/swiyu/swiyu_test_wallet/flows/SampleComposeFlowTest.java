@@ -66,7 +66,7 @@ class SampleComposeFlowTest {
         final Map<String, Object> claims = Map.of("given_name", "Sample", "family_name", "Test", "birth_date", "1990-01-01");
         final boolean live = Boolean.getBoolean("sample.live");
         final boolean trusted = Boolean.getBoolean("sample.trusted");
-        final var trust = trusted ? new SampleTrustChecks() : null;
+        final var trust = live ? new SampleTrustChecks() : null;
         final String verifierDid = System.getProperty("sample.verifier.did");
         if (trusted) {
             assertThat(live).isTrue();
@@ -133,14 +133,19 @@ class SampleComposeFlowTest {
 
         log.info("[OID4VP] Wallet opens the verification link and fetches the signed Request Object");
         final RequestObject request;
-        if (trusted) {
-            final var signer = trust.signer(verifierDid, System.getProperty("sample.verifier.key.id"));
+        if (live) {
+            final var signer = trust.verifierSigner(verifierDid, System.getProperty("sample.verifier.key.id"));
             request = wallet.getVerifiedVerificationRequest(verification.getVerificationDeeplink(), signer).request();
+        } else {
+            final var registry = URI.create(System.getProperty("sample.registry.url"));
+            wallet.setVerifierSignerResolver(new PublishedDidKeys(wallet.getRestClient(), registry)::verifierSigner);
+            request = wallet.getVerificationRequestObject(verification.getVerificationDeeplink());
+        }
+        log.info("[OID4VP] Wallet verified the Request Object signature and Verifier client_id");
+        if (trusted) {
             wallet.setTrustConfig(trust.verifyVerifierStatements(request, verifierDid, scope));
             log.info("[OID4VP] Verifier Identity Trust Statement signature, subject and status are VALID");
             log.info("[OID4VP] Real vqPS signature, scope and registry publication are VALID");
-        } else {
-            request = wallet.getVerificationRequestObject(verification.getVerificationDeeplink());
         }
         log.info("[OID4VP] Wallet sends an encrypted presentation of the collected credential with key binding");
         final var presentation = issuance.createSelectiveDisclosurePresentationForSdJwtIndex(0, request);
