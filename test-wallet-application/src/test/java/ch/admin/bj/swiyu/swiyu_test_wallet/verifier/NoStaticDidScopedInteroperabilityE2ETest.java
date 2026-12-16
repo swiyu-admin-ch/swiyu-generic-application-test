@@ -97,6 +97,9 @@ class NoStaticDidScopedInteroperabilityE2ETest extends BaseTest {
             assertThat(signedRequest.verify(new ECDSAVerifier(trustedKey))).isTrue();
             final var payload = mapper.readTree(signedRequest.getPayload().toString());
             assertThat(payload.path("client_id").asString()).isEqualTo("decentralized_identifier:" + verifierConfig.getVerifierDid());
+            assertThat(payload.path("client_metadata").path("client_id").asString())
+                    .as("client_metadata.client_id")
+                    .isEqualTo(payload.path("client_id").asString());
             assertThat(payload.path("scope").asString()).isEqualTo(scope);
             assertThat(payload.has("dcql_query")).isFalse();
             assertThat(StreamSupport.stream(payload.path("verifier_info").spliterator(), false)
