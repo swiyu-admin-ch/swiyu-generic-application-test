@@ -91,11 +91,6 @@ class IssuerTrustStatementTest extends BaseTest {
                     """)
     @Tag(ReportingTags.HAPPY_PATH)
     @Tag(ReportingTags.UCI_W1_EXPOSE_OPENID_WELL_KNOWN_ENDPOINTS)
-    @EnabledIfSystemProperty(
-            named = "didresolver.version",
-            matches = "2\\.(?:9|11)\\.0",
-            disabledReason = "Set -Ddidresolver.version to the verified product version (2.9.0 or 2.11.0)."
-    )
     void tenantIssuerMetadata_whenTrustStatementsUseAllowedAlgorithm_thenAcceptsBothAlgorithms(
             Tp2TrustStatementAlgorithm algorithm) {
         final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes(algorithm);
@@ -144,11 +139,6 @@ class IssuerTrustStatementTest extends BaseTest {
                     """)
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCI_W1_EXPOSE_OPENID_WELL_KNOWN_ENDPOINTS)
-    @EnabledIfSystemProperty(
-            named = "didresolver.version",
-            matches = "2\\.(?:9|11)\\.0",
-            disabledReason = "Set -Ddidresolver.version to the verified product version (2.9.0 or 2.11.0)."
-    )
     void tenantIssuerMetadata_whenTrustStatementSignatureInvalid_thenRejectsForBothAlgorithms(
             Tp2TrustStatementAlgorithm algorithm,
             InvalidSignatureScenario invalidSignatureScenario,
@@ -201,11 +191,6 @@ class IssuerTrustStatementTest extends BaseTest {
                     """)
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCI_W1_EXPOSE_OPENID_WELL_KNOWN_ENDPOINTS)
-    @EnabledIfSystemProperty(
-            named = "didresolver.version",
-            matches = "2\\.(?:9|11)\\.0",
-            disabledReason = "Set -Ddidresolver.version to the verified product version (2.9.0 or 2.11.0)."
-    )
     void tenantIssuerMetadata_whenTrustStatementAlgorithmAndKeyTypeConflict_thenRejectsWithoutAlgorithmConfusion() {
         final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes(Tp2TrustStatementAlgorithm.ED25519);
 

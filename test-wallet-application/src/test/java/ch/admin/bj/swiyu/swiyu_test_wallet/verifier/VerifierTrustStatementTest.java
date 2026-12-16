@@ -377,11 +377,6 @@ class VerifierTrustStatementTest extends BaseTest {
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCV_O1_REQUEST_VERIFICATION_OBJECT)
     @Tag(ReportingTags.UCV_O1C_EMBED_TRUST_STATEMENTS_IN_VERIFIER_INFO)
-    @EnabledIfSystemProperty(
-            named = "didresolver.version",
-            matches = "2\\.(?:9|11)\\.0",
-            disabledReason = "Set -Ddidresolver.version to the verified product version (2.9.0 or 2.11.0)."
-    )
     void tenantVerifierRequestObject_whenIdentityTrustStatementSignatureInvalid_thenIdTsIsSkipped(
             Tp2TrustStatementAlgorithm algorithm) {
         useCachedVerifier();
