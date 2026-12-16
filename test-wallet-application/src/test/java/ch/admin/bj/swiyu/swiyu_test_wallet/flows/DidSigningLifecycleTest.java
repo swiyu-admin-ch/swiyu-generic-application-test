@@ -115,7 +115,7 @@ class DidSigningLifecycleTest extends BaseTest {
 
     @ParameterizedTest(name = "credential={0}, status={1}, request={2}, holder={3}")
     @MethodSource("combinations")
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1777",
             summary = "Four independent signing roles preserve credential status and previous verification decisions",
             description = """
                     Given separate credential, status, Request Object and holder keys using ES256 or Ed25519.
@@ -205,7 +205,7 @@ class DidSigningLifecycleTest extends BaseTest {
 
     @ParameterizedTest(name = "{0} damaged {1}")
     @CsvSource({"ES256, CREDENTIAL", "Ed25519, CREDENTIAL", "ES256, BINDING", "Ed25519, BINDING"})
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1778",
             summary = "The Verifier rejects damaged signatures on real credentials and Wallet presentations",
             description = """
                     Given the Wallet has collected and verified an original signed credential.

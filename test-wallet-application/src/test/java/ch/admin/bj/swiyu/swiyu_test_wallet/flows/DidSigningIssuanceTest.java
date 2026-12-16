@@ -60,7 +60,7 @@ class DidSigningIssuanceTest extends BaseTest {
 
     @ParameterizedTest(name = "{0} signed discovery endpoints")
     @ValueSource(strings = {"ES256", "Ed25519"})
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1773",
             summary = "All signed discovery routes identify the expected global or tenant Issuer",
             description = """
                     Given a signed Issuer and a fresh tenant.
@@ -103,7 +103,7 @@ class DidSigningIssuanceTest extends BaseTest {
 
     @ParameterizedTest(name = "{0} batch and renewal")
     @ValueSource(strings = {"ES256", "Ed25519"})
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1774",
             summary = "Verify every member of partial, full and renewed credential batches",
             description = """
                     Given a Wallet that trusts the configured assertion key.
@@ -155,7 +155,7 @@ class DidSigningIssuanceTest extends BaseTest {
 
     @ParameterizedTest(name = "{0} deferred issuance")
     @ValueSource(strings = {"ES256", "Ed25519"})
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1775",
             summary = "Deferred full and partial batches use the configured signing key after release",
             description = """
                     Given an incomplete deferred offer and an independently trusted assertion key.
@@ -198,7 +198,7 @@ class DidSigningIssuanceTest extends BaseTest {
 
     @ParameterizedTest(name = "{0} suspended renewal")
     @ValueSource(strings = {"ES256", "Ed25519"})
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1776",
             summary = "A permitted renewal signs new credentials without lifting an existing suspension",
             description = """
                     Given the Business Issuer explicitly enables suspended renewals.

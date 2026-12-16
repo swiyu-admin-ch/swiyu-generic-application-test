@@ -78,7 +78,7 @@ class DidSigningRotationTest extends BaseTest {
 
     @ParameterizedTest(name = "secondary {0} to primary {1}")
     @CsvSource({"Ed25519, ES256", "ES256, Ed25519"})
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1779",
             summary = "Rotate the tenant signing identity through the Business Issuer renewal callback",
             description = """
                     Given two published DIDs with different assertion and status keys and an offer using the secondary DID.
@@ -171,7 +171,7 @@ class DidSigningRotationTest extends BaseTest {
 
     @ParameterizedTest(name = "secondary {0} with primary {1}")
     @CsvSource({"Ed25519, ES256", "ES256, Ed25519"})
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1780",
             summary = "The selected secondary Verifier signs a fresh Request Object after expiry",
             description = """
                     Given a pending session that explicitly selects a secondary authentication key.

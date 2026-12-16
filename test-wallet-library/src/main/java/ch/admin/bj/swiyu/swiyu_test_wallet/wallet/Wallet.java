@@ -31,6 +31,7 @@ import java.security.KeyPair;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
 
 /**
  * The fake Wallet of the Holder: it follows the specification as its {@link WalletProfile} says and can be made to deviate
@@ -77,6 +78,10 @@ public class Wallet {
     private TrustedWalletSigner trustedIssuerMetadataSigner;
     // The credential signing key is independently established; it need not be the metadata signing key.
     private TrustedWalletSigner trustedCredentialSigner;
+    // Resolve the authentication key independently of any public key embedded in the Request Object.
+    private Function<String, TrustedWalletSigner> verifierSignerResolver = kid -> {
+        throw new IllegalStateException("No trusted Verifier key resolver configured");
+    };
 
     public Wallet(RestClient restClient, ServiceLocationContext issuerContext, ServiceLocationContext verifierContext) {
         this.restClient = restClient;
@@ -273,10 +278,10 @@ public class Wallet {
     }
 
     public VerificationRequestObject getVerificationDetails(String verificationDeeplink) {
-        return verifier.getVerificationDetails(verificationDeeplink);
+        return new VerificationRequestObject.Signed(getVerificationDetailSigned(verificationDeeplink));
     }
 
-    /** Raw Request Object access for legacy and deliberate protocol-artifact tests; does not establish verifier trust. */
+    /** Verify the Verifier signature and client_id before the Wallet uses any presentation parameters. */
     public RequestObject getVerificationRequestObject(String verificationDeeplink) {
         return verifier.getVerificationRequestObject(verificationDeeplink);
     }
@@ -294,6 +299,7 @@ public class Wallet {
         return verifier.respondToVerifiedRequest(request, presentation);
     }
 
+    /** Inspect the signed JWT after signature verification, including in tests of tenant claim overrides. */
     public String getVerificationDetailSigned(String verificationDeeplink) {
         return verifier.getVerificationDetailSigned(verificationDeeplink);
     }

@@ -57,8 +57,6 @@ class TenantMetadataLifecycleTest extends BaseTest {
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCI_M1_PROVIDE_METADATA_RELATED_TO_VCS)
     @Tag(ReportingTags.UCI_W1_EXPOSE_OPENID_WELL_KNOWN_ENDPOINTS)
-    @EnabledIfSystemProperty(named = "tenantMetadataRetirement", matches = "true",
-            disabledReason = "EIDOMNI-1651 requires an issuer image that retires revoked tenants")
     void signedMetadata_whenIssuedCredentialIsRevoked_thenBothTenantDocumentsReturnGone() {
         // Given
         final var offer = issuerManager.createCredentialOffer(CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT);
