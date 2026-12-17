@@ -17,6 +17,7 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialSubjectFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.util.SwiyuDeeplink;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.UseWallet;
+import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.crypto.ECDSAVerifier;
 import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.util.JSONObjectUtils;
@@ -48,7 +49,6 @@ import java.util.regex.Pattern;
 
 import static ch.admin.bj.swiyu.swiyu_test_wallet.util.PathSupport.toUri;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.SoftAssertions.assertSoftly;
 import static org.mockserver.model.HttpRequest.request;
 import static org.mockserver.model.HttpResponse.response;
 import static org.mockserver.model.JsonBody.json;
@@ -61,10 +61,10 @@ import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
 @Import(CompleteEnvironmentTestConfiguration.class)
 @UseIssuers(IssuerVariant.RENEWAL_SIGNING_KEYS)
 @UseWallet(dpop = true, encryption = true, signedMetadata = true)
-@EnabledIf(value = "renewalSigningRotationEnabled", disabledReason = "Bug ticket : EIDOMNI-1614")
+@EnabledIf(value = "renewalSigningRotationEnabled",
+        disabledReason = "Run the rotation workflow with -DrenewalSigningRotation=true")
 class RenewalSigningKeyRotationTest extends BaseTest {
 
-    // The dedicated rotation workflow opts in explicitly to reproduce EIDOMNI-1614.
     static boolean renewalSigningRotationEnabled() {
         return "true".equals(System.getProperty("renewalSigningRotation"));
     }
@@ -89,7 +89,7 @@ class RenewalSigningKeyRotationTest extends BaseTest {
     @Tag(ReportingTags.UCI_W1_EXPOSE_OPENID_WELL_KNOWN_ENDPOINTS)
     @Tag(ReportingTags.UCI_S1_CREATE_STATUS_LIST)
     @SuppressWarnings("PMD.ControlFlowInTest") // Clear the test's scoped renewal expectation even if an assertion fails.
-    void credentialRenewal_whenSigningIdentityRotates_thenMetadataAndCredentialsUseNewKey() throws Exception {
+    void credentialRenewal_whenCallbackRotatesIdentity_thenTenantMetadataSwitchesToTheNewKey() throws Exception {
         // Given
         final var originalStatusList = issuerManager.getStatusList();
         final var originalOverride = signingOverride(issuerConfig);
@@ -105,16 +105,8 @@ class RenewalSigningKeyRotationTest extends BaseTest {
                 .credentialMetadata(new CredentialOfferMetadataDto().deferred(false))
                 .statusLists(List.of(originalStatusList.getStatusRegistryUrl()))
                 .configurationOverride(originalOverride));
-        final var deeplink = new SwiyuDeeplink(initialOffer.getOfferDeeplink());
-        final URI metadataUri = UriComponentsBuilder
-                .fromUri(wallet.getIssuerContext().getContextualizedUri(URI.create(deeplink.getCredentialIssuer())))
-                .pathSegment(".well-known", "openid-credential-issuer")
-                .build().toUri();
-        final var initialMetadata = signedMetadata(metadataUri);
-        assertThat(initialMetadata.getHeader().getKeyID())
-                .isEqualTo(originalOverride.getVerificationMethod());
-        assertThat(initialMetadata.verify(originalKey))
-                .isTrue();
+        final var tenant = new SwiyuDeeplink(initialOffer.getOfferDeeplink()).getCredentialIssuer();
+        assertTenantMetadata(tenant, originalOverride, originalKey, rotatedKey);
         final var entry = wallet.collectOffer(toUri(initialOffer.getOfferDeeplink()), 1);
         assertThat(entry.getIssuedCredentials())
                 .hasSize(1);
@@ -131,7 +123,6 @@ class RenewalSigningKeyRotationTest extends BaseTest {
         assertThat(offerOverrides(initialOffer.getManagementId()))
                 .containsExactlyEntriesOf(Map.of(initialOffer.getOfferId(), originalOverride));
 
-        // When
         final var rotatedStatusList = issuerManager.getStatusListApi().createStatusList(
                 new StatusListCreate()
                         .maxLength(10_000)
@@ -144,8 +135,6 @@ class RenewalSigningKeyRotationTest extends BaseTest {
                 .credentialSubjectData(claims)
                 .statusLists(List.of(rotatedStatusList.getStatusRegistryUrl()))
                 .configurationOverride(rotatedOverride);
-        // The current renewal callback supplies the new override for issuance.
-        // If EIDOMNI-1614 exposes an earlier rotation input, configure it here before the metadata request.
         final var renewalRequest = request().withMethod("POST").withPath("/renewal")
                 .withBody(json("{\"management_id\":\"" + initialOffer.getManagementId() + "\"}",
                         MatchType.ONLY_MATCHING_FIELDS));
@@ -156,7 +145,11 @@ class RenewalSigningKeyRotationTest extends BaseTest {
                         .withBody(new ObjectMapper().writeValueAsString(renewalResponse)));
 
         try {
-            final var renewalMetadata = signedMetadata(metadataUri);
+            // The issuer learns the new signing identity only when it calls the renewal service.
+            assertTenantMetadata(tenant, originalOverride, originalKey, rotatedKey);
+            assertThat(mockServerClient.retrieveRecordedRequests(renewalRequest)).isEmpty();
+
+            // When
             final var refreshProof = wallet.createDpopProof(
                     entry.getIssuerTokenUri().toString(), wallet.collectDPoPNonce(entry), entry.getToken().getRefreshToken());
             entry.setToken(wallet.collectRefreshTokenWithDPoP(entry, refreshProof));
@@ -165,6 +158,8 @@ class RenewalSigningKeyRotationTest extends BaseTest {
             wallet.postCredentialRequest(entry);
 
             // Then
+            assertThat(mockServerClient.retrieveRecordedRequests(renewalRequest)).hasSize(1);
+            assertTenantMetadata(tenant, rotatedOverride, rotatedKey, originalKey);
             assertThat(entry.getIssuedCredentials())
                     .hasSize(2);
             final var renewedJwt = SignedJWT.parse(entry.getVerifiableCredential(1).split("~", 2)[0]);
@@ -196,21 +191,6 @@ class RenewalSigningKeyRotationTest extends BaseTest {
             assertThat(newListJwt.verify(new ECDSAVerifier(JWK.parseFromPEMEncodedObjects(
                     rotatedIdentity.getIssuerAuthKeyPemString()).toECKey())))
                     .isTrue();
-
-            // Evaluate the captured pre-renewal metadata after verifying the issuance and history.
-            final boolean metadataMatchesRotatedKey = renewalMetadata.verify(rotatedKey);
-            final boolean metadataMatchesOriginalKey = renewalMetadata.verify(originalKey);
-            assertSoftly(softly -> {
-                softly.assertThat(renewalMetadata.getHeader().getKeyID())
-                        .as("Tenant metadata kid before collecting the renewal")
-                        .isEqualTo(rotatedOverride.getVerificationMethod());
-                softly.assertThat(metadataMatchesRotatedKey)
-                        .as("Tenant metadata signature must match the rotated key before collecting the renewal")
-                        .isTrue();
-                softly.assertThat(metadataMatchesOriginalKey)
-                        .as("Tenant metadata must stop using the completed offer's signing key")
-                        .isFalse();
-            });
         } finally {
             for (var expectation : expectations) {
                 mockServerClient.clear(expectation.getId());
@@ -224,9 +204,19 @@ class RenewalSigningKeyRotationTest extends BaseTest {
                 .verificationMethod(identity.getIssuerAssertKeyId());
     }
 
-    private SignedJWT signedMetadata(final URI metadataUri) throws ParseException {
-        return SignedJWT.parse(restClient.get().uri(metadataUri).header(ACCEPT, "application/jwt")
+    private void assertTenantMetadata(final String tenant, final ConfigurationOverride expectedIdentity,
+                                      final ECDSAVerifier expectedKey, final ECDSAVerifier otherKey)
+            throws ParseException, JOSEException {
+        final URI metadataUri = UriComponentsBuilder
+                .fromUri(wallet.getIssuerContext().getContextualizedUri(URI.create(tenant)))
+                .pathSegment(".well-known", "openid-credential-issuer")
+                .build().toUri();
+        final var metadata = SignedJWT.parse(restClient.get().uri(metadataUri).header(ACCEPT, "application/jwt")
                 .retrieve().body(String.class));
+        assertThat(metadata.getHeader().getKeyID()).isEqualTo(expectedIdentity.getVerificationMethod());
+        assertThat(metadata.verify(expectedKey)).as("Tenant metadata signature with the active key").isTrue();
+        assertThat(metadata.verify(otherKey)).as("Tenant metadata signature with the inactive key").isFalse();
+        assertThat(metadata.getJWTClaimsSet().getSubject()).isEqualTo(tenant);
     }
 
     private SignedJWT publishedStatusList(final String statusListUri) throws ParseException {
