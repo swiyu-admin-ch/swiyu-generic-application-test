@@ -88,6 +88,7 @@ class VerifierVerificationVersionRegressionTest {
             );
             wallet.setVerifierSignerResolver(new PublishedDidKeys(
                     wallet.getRestClient(), environmentRegistry.mockServerContainer())::verifierSigner);
+            wallet.useIssuer(issuer);
             wallet.setUseDPoP(issuer.imageConfig().isEnforceDpop());
             wallet.setUseEncryption(issuer.imageConfig().isEncryptionEnforce());
             wallet.setSignedMetadataPreferred(issuer.imageConfig().isSignedMetadata());

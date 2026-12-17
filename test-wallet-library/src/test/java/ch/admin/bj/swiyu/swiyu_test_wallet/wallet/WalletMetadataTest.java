@@ -23,6 +23,7 @@ import java.util.Date;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withResourceNotFound;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
@@ -57,8 +58,69 @@ class WalletMetadataTest {
 
         assertThat(entry.getIssuerMetadata().getCredentialIssuer())
                 .isEqualTo(ISSUER);
+        assertThat(entry.getCredentialConfigurationSupported().has("credential_signing_alg_values_supported"))
+                .isFalse();
         assertThat(entry.getCredentialConfigurationSupported().get("vct").getAsString())
                 .isEqualTo("urn:example:employee");
+        server.verify();
+    }
+
+    @Test
+    void collection_whenAnotherConfigurationAdvertisesTheSignature_thenRejectsItForTheOffer() {
+        // Given
+        final var builder = RestClient.builder();
+        final var server = MockRestServiceServer.bindTo(builder).build();
+        final var wallet = new Wallet(builder.build(), new ServiceLocationContext("localhost", "8443"), null);
+        final var entry = entry(wallet);
+        entry.generateHolderKeys(1);
+        final var credential = TestSdJwtVc.issueFor(entry.getHolderPublicKeys().getFirst(),
+                TestSdJwtVc.ISSUER_DID, "urn:example:employee");
+        wallet.setTrustedCredentialSigner(new TrustedWalletSigner(TestSdJwtVc.ISSUER_KID, credential.issuerPublicKey()));
+        server.expect(requestTo("https://localhost:8443/tenant/.well-known/openid-credential-issuer"))
+                .andRespond(withSuccess("""
+                        {"credential_issuer":"https://issuer.example/tenant","credential_configurations_supported":{
+                          "employee":{"format":"dc+sd-jwt","vct":"urn:example:employee",
+                                      "credential_signing_alg_values_supported":["Ed25519"]},
+                          "identity":{"format":"dc+sd-jwt","vct":"urn:example:employee",
+                                      "credential_signing_alg_values_supported":["ES256"]}}}
+                        """, MediaType.APPLICATION_JSON));
+        entry.setIssuerMetadata(wallet.getIssuerWellKnownMetadata(entry));
+
+        // When / Then
+        assertThatThrownBy(() -> entry.storeReceivedCredential(credential.serialized()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("credential_signing_alg_values_supported")
+                .hasMessageContaining("ES256")
+                .hasMessageContaining("Ed25519");
+        assertThat(entry.getIssuedCredentials())
+                .isEmpty();
+        server.verify();
+    }
+
+    @Test
+    void metadata_whenNoIssuerSigningKeyIsTrusted_thenRejectsSignedMetadataBeforeUsingItsClaims() throws Exception {
+        // Given
+        final var builder = RestClient.builder();
+        final var server = MockRestServiceServer.bindTo(builder).build();
+        final var wallet = new Wallet(builder.build(), new ServiceLocationContext("localhost", "8443"), null);
+        wallet.setSignedMetadataPreferred(true);
+        final var entry = entry(wallet);
+        final var key = new ECKeyGenerator(Curve.P_256).keyID("did:example:issuer#assertion").generate();
+        final var document = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.ES256)
+                .type(new JOSEObjectType("openidvci-issuer-metadata+jwt"))
+                .customParam("profile_version", "swiss-profile-issuance:1.0.0")
+                .keyID(key.getKeyID()).build(), new JWTClaimsSet.Builder()
+                .subject(ISSUER).issueTime(Date.from(Instant.now())).claim("credential_issuer", ISSUER).build());
+        document.sign(new ECDSASigner(key));
+        server.expect(requestTo("https://localhost:8443/tenant/.well-known/openid-credential-issuer"))
+                .andRespond(withSuccess(document.serialize(), MediaType.parseMediaType("application/jwt")));
+
+        // When / Then
+        assertThatThrownBy(() -> wallet.getIssuerWellKnownMetadata(entry))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("No trusted Issuer");
+        assertThat(entry.getIssuerMetadataRaw())
+                .isNull();
         server.verify();
     }
 
@@ -100,6 +162,8 @@ class WalletMetadataTest {
                 .isEqualTo(URI.create(ISSUER + "/token"));
         assertThat(entry.getIssuerMetadata().getCredentialIssuer())
                 .isEqualTo(ISSUER);
+        assertThat(entry.getCredentialConfigurationSupported().has("credential_signing_alg_values_supported"))
+                .isFalse();
         assertThat(entry.getCredentialConfigurationSupported().get("vct").getAsString())
                 .isEqualTo("urn:example:employee");
         server.verify();

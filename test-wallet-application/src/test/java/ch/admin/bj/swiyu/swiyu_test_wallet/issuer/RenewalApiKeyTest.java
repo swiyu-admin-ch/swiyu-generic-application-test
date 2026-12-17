@@ -10,7 +10,6 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialConfigurationFixtur
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialSubjectFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.WalletBatchEntry;
-import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.DPoPSupport;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
@@ -174,9 +173,8 @@ class RenewalApiKeyTest extends BaseTest {
     }
 
     private void refreshAccessToken(final WalletBatchEntry entry) {
-        final String dpop = DPoPSupport.createDpopProofForToken(
-                entry.getIssuerTokenUri().toString(), wallet.collectDPoPNonce(entry),
-                wallet.getDpopKeyPair(), wallet.getDpopPublicKey(), entry.getToken().getRefreshToken());
+        final String dpop = wallet.createDpopProof(
+                entry.getIssuerTokenUri().toString(), wallet.collectDPoPNonce(entry), entry.getToken().getRefreshToken());
         entry.setToken(wallet.collectRefreshTokenWithDPoP(entry, dpop));
     }
 

@@ -11,7 +11,6 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialSubjectFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.credential_response.CredentialResponseAssert;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.UseWallet;
-import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.DPoPSupport;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -64,8 +63,8 @@ class RefreshRotationInteroperabilityE2ETest extends BaseTest {
         assertThat(originalRefreshToken != null && !originalRefreshToken.isBlank()).isTrue();
 
         // When: use the current refresh token with a fresh, legitimate DPoP proof; never replay old tokens.
-        final String refreshProof = DPoPSupport.createDpopProofForToken(initial.getIssuerTokenUri().toString(),
-                wallet.collectDPoPNonce(initial), wallet.getDpopKeyPair(), wallet.getDpopPublicKey(), originalRefreshToken);
+        final String refreshProof = wallet.createDpopProof(initial.getIssuerTokenUri().toString(),
+                wallet.collectDPoPNonce(initial), originalRefreshToken);
         final var refreshed = wallet.collectRefreshTokenWithDPoP(initial, refreshProof);
         assertThat(refreshed.getRefreshToken() != null && !refreshed.getRefreshToken().isBlank()).isTrue();
         assertThat(originalRefreshToken.equals(refreshed.getRefreshToken()))

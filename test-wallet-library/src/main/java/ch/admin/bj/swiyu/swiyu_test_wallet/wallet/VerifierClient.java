@@ -51,12 +51,7 @@ final class VerifierClient {
         this.wallet = wallet;
     }
 
-    private record SignedRequest(SignedJWT jwt, TrustedWalletSigner signer, String outerClientId) { }
-
-    private SignedRequest fetchSignedRequest(String verificationDeeplink,
-                                             Function<String, TrustedWalletSigner> resolveSigner) {
-        final var parameters = PathSupport.splitQuery(URI.create(verificationDeeplink));
-        final String requestUri = parameters.get("request_uri");
+    private String fetchRequestBody(String requestUri) {
         if (requestUri == null || requestUri.isBlank()) {
             throw new IllegalArgumentException("A request_uri is required for online Swiss verification");
         }
@@ -72,6 +67,15 @@ final class VerifierClient {
         if (body == null || !SIGNED_REQUEST.includes(response.getHeaders().getContentType())) {
             throw new IllegalStateException("Swiss online verification requires a signed Request Object");
         }
+        return body;
+    }
+
+    private record SignedRequest(SignedJWT jwt, JsonNode payload, TrustedWalletSigner signer, String outerClientId) { }
+
+    private SignedRequest fetchSignedRequest(String verificationDeeplink,
+                                             Function<String, TrustedWalletSigner> resolveSigner) {
+        final var parameters = PathSupport.splitQuery(URI.create(verificationDeeplink));
+        final String body = fetchRequestBody(parameters.get("request_uri"));
 
         // The unverified header selects a published key. Only the verified payload may drive a presentation.
         final String kid = JwtSupport.parse(body).getHeader().getKeyID();
@@ -83,14 +87,15 @@ final class VerifierClient {
             throw new IllegalStateException("No trusted authentication key for the Request Object");
         }
         final var verified = signer.verify(body, "oauth-authz-req+jwt", "swiss-profile-verification:1.0.0");
-        return new SignedRequest(verified, signer, parameters.get("client_id"));
+        final var payload = objectMapper.readTree(verified.getPayload().toString());
+        WalletSigningAlgorithms.checkVerifierMetadata(payload.path("client_metadata"));
+        return new SignedRequest(verified, payload, signer, parameters.get("client_id"));
     }
 
     private JsonNode verifiedPayload(String deeplink, Function<String, TrustedWalletSigner> resolveSigner) {
         final var signed = fetchSignedRequest(deeplink, resolveSigner);
-        final var payload = objectMapper.readTree(signed.jwt().getPayload().toString());
-        validateClientIdentifier(payload.path("client_id").asString(), signed.outerClientId(), signed.signer());
-        return payload;
+        validateClientIdentifier(signed.payload().path("client_id").asString(), signed.outerClientId(), signed.signer());
+        return signed.payload();
     }
 
     /** Full Swiss online verification also checks audience and encrypted response parameters. */
@@ -152,6 +157,7 @@ final class VerifierClient {
             final RequestObject requestObject,
             final List<String> tokens
     ) {
+        tokens.forEach(token -> WalletSigningAlgorithms.checkPresentation(requestObject, token));
         final String tokenId = resolveVerificationQuery(requestObject)
                 .getCredentials()
                 .getFirst()
@@ -180,6 +186,7 @@ final class VerifierClient {
             throw new IllegalStateException("A single direct DCQL credential query is required");
         }
         final var request = verified.request();
+        WalletSigningAlgorithms.checkPresentation(request, presentation);
         final Map<String, Object> vpToken = Map.of(query.get(0).path("id").asString(), List.of(presentation));
         final MultiValueMap<String, Object> formData = new LinkedMultiValueMap<>();
         formData.add("response", WalletJwe.encryptForVerifier(

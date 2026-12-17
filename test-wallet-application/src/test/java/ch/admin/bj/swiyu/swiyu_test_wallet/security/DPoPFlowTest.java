@@ -13,17 +13,18 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.JwtProof;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.UseWallet;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.WalletBatchEntry;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.artefact.DpopProof;
+import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.JdkSignature;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.jwk.Curve;
 import com.nimbusds.jose.jwk.ECKey;
 import com.nimbusds.jose.jwk.KeyUse;
-import com.nimbusds.jose.jwk.OctetKeyPair;
-import com.nimbusds.jose.jwk.gen.OctetKeyPairGenerator;
 import com.nimbusds.jwt.SignedJWT;
 import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.web.client.HttpClientErrorException;
@@ -31,6 +32,7 @@ import tools.jackson.core.JacksonException;
 
 import java.net.URI;
 import java.security.KeyPair;
+import java.text.ParseException;
 import java.util.List;
 import java.util.UUID;
 
@@ -38,6 +40,7 @@ import static ch.admin.bj.swiyu.swiyu_test_wallet.util.PathSupport.toUri;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 @Slf4j
 @SpringBootTest
@@ -67,25 +70,23 @@ class DPoPFlowTest extends BaseTest {
         batchEntry.setIssuerMetadata(wallet.getIssuerWellKnownMetadata(batchEntry));
         batchEntry.setCredentialConfigurationSupported();
 
-        String nonce = wallet.collectDPoPNonce(batchEntry);
-        URI tokenUri = batchEntry.getIssuerTokenUri();
-        final OctetKeyPair ed25519Key = new OctetKeyPairGenerator(Curve.Ed25519)
-                .keyUse(KeyUse.SIGNATURE)
-                .algorithm(JWSAlgorithm.Ed25519)
-                .generate();
-        String ed25519DpopProof = DpopProof.forRequest("POST", tokenUri.toString())
-                .nonce(nonce)
-                .signedWithEd25519(ed25519Key)
-                .build();
-        SignedJWT parsedProof = SignedJWT.parse(ed25519DpopProof);
-        assertThat(parsedProof.getHeader().getAlgorithm()).isEqualTo(JWSAlgorithm.Ed25519);
-        assertThat(parsedProof.getHeader().getJWK().getKeyType().getValue()).isEqualTo("OKP");
-        assertThat(parsedProof.getHeader().getJWK().toOctetKeyPair().getCurve()).isEqualTo(Curve.Ed25519);
+        // EIDOMNI-1241 describes the older, ES256-only server profile.
+        // The positive Ed25519 flows below run unconditionally on all versions.
+        final var advertised = batchEntry.getIssuerWellKnownConfiguration().getDpopSigningAlgValuesSupported();
+        assumeFalse(advertised != null && advertised.contains("Ed25519"), "Issuer supports Ed25519 DPoP");
+        wallet.useDpopAlgorithm(JWSAlgorithm.Ed25519);
+        final var nonce = wallet.collectDPoPNonce(batchEntry);
+        final var ed25519DpopProof = wallet.createDpopProof(batchEntry.getIssuerTokenUri().toString(), nonce);
+        assertDpopSignature(ed25519DpopProof, "Ed25519");
+        assertThatThrownBy(() -> wallet.collectTokenWithDPoP(batchEntry, ed25519DpopProof))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("dpop_signing_alg_values_supported")
+                .hasMessageContaining("Ed25519");
 
         // When
         final HttpClientErrorException exception = assertThrows(
                 HttpClientErrorException.class,
-                () -> wallet.collectTokenWithDPoP(batchEntry, ed25519DpopProof)
+                () -> wallet.collectTokenWithCustomDPoP(batchEntry, ed25519DpopProof)
         );
 
         // Then
@@ -93,7 +94,8 @@ class DPoPFlowTest extends BaseTest {
         assertThat(errorJson(exception)).containsEntry("error", "invalid_dpop_proof");
     }
 
-    @Test
+    @ParameterizedTest(name = "DPoP {0}")
+    @ValueSource(strings = {"ES256", "Ed25519"})
     @XrayTest(
             key = "EIDOMNI-428",
             summary = "DPoP – Token request and credential request are protected with DPoP",
@@ -112,7 +114,8 @@ class DPoPFlowTest extends BaseTest {
     @Tag(ReportingTags.UCI_I1_ISSUING_VERIFIABLE_CREDENTIALS)
     @Tag(ReportingTags.UCI_I1A_CREATE_VERIFIABLE_CREDENTIALS)
     @Tag(ReportingTags.UCI_I2_GET_AUTHORIZATION_FOR_ISSUING)
-    void dpopInitialIssuance_happyPath() {
+    void dpopInitialIssuance_happyPath(String algorithm) throws ParseException {
+        wallet.useDpopAlgorithm(JWSAlgorithm.parse(algorithm));
         CredentialWithDeeplinkResponse offer =
                 issuerManager.createCredentialOffer(CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT);
         assertThat(offer).isNotNull();
@@ -134,6 +137,7 @@ class DPoPFlowTest extends BaseTest {
         log.info("Wallet creates DPoP proof for token endpoint");
         URI tokenUri = batchEntry.getIssuerTokenUri();
         String dpopProofForToken = createDpopProofForToken(tokenUri.toString(), "POST", dpopNonce);
+        assertDpopSignature(dpopProofForToken, algorithm);
 
         log.info("Wallet sends token request with DPoP header and pre-authorized code");
         OAuthToken token = wallet.collectTokenWithDPoP(batchEntry, dpopProofForToken);
@@ -167,7 +171,8 @@ class DPoPFlowTest extends BaseTest {
         log.info("Issuer successfully issued batch of {} credentials", batchSize);
     }
 
-    @Test
+    @ParameterizedTest(name = "DPoP {0}")
+    @ValueSource(strings = {"ES256", "Ed25519"})
     @XrayTest(
             key = "EIDOMNI-481",
             summary = "DPoP – Refresh token flow with nonce and DPoP proof",
@@ -189,7 +194,8 @@ class DPoPFlowTest extends BaseTest {
     @Tag(ReportingTags.HAPPY_PATH)
     @Tag(ReportingTags.UCI_I1E_RENEW_VERIFIABLE_CREDENTIALS)
     @Tag(ReportingTags.UCI_I2_GET_AUTHORIZATION_FOR_ISSUING)
-    void dpopRefreshFlow_happyPath() {
+    void dpopRefreshFlow_happyPath(String algorithm) throws ParseException {
+        wallet.useDpopAlgorithm(JWSAlgorithm.parse(algorithm));
         CredentialWithDeeplinkResponse offer =
                 issuerManager.createCredentialOffer("bound_example_sd_jwt");
         assertThat(offer).isNotNull();
@@ -210,6 +216,7 @@ class DPoPFlowTest extends BaseTest {
 
         URI tokenUri = batchEntry.getIssuerTokenUri();
         String initialDpopProof = createDpopProofForToken(tokenUri.toString(), "POST", initialDpopNonce);
+        assertDpopSignature(initialDpopProof, algorithm);
 
         OAuthToken initialToken = wallet.collectTokenWithDPoP(batchEntry, initialDpopProof);
         assertThat(initialToken).isNotNull();
@@ -228,6 +235,7 @@ class DPoPFlowTest extends BaseTest {
 
         log.info("Wallet sends refresh_token request with new DPoP proof");
         String refreshDpopProof = createDpopProofForToken(tokenUri.toString(), "POST", refreshDpopNonce);
+        assertDpopSignature(refreshDpopProof, algorithm);
 
         OAuthToken refreshedToken = wallet.refreshTokenWithDPoP(batchEntry, refreshDpopProof);
         assertThat(refreshedToken).isNotNull();
@@ -647,10 +655,9 @@ class DPoPFlowTest extends BaseTest {
         URI attackerCredentialUri = URI.create("http://attacker-url:8080/oid4vci/api/credential");
         String credentialNonce = wallet.collectDPoPNonce(batchEntry);
         // Deviation: only the htu differs. The proof is otherwise what the Wallet would send to the real endpoint.
-        String attackerDpopProof = DpopProof.forRequest("POST", realCredentialUri.toString())
+        String attackerDpopProof = wallet.dpopProof("POST", realCredentialUri.toString())
                 .nonce(credentialNonce)
                 .accessToken(token.getAccessToken())
-                .signedWith(wallet.getDpopKeyPair(), wallet.getDpopPublicKey())
                 .withHtu(attackerCredentialUri.toString())
                 .build();
 
@@ -772,11 +779,20 @@ class DPoPFlowTest extends BaseTest {
             .hasErrorDescription("Presented nonce was reused!");
     }
 
+    private void assertDpopSignature(String compact, String expectedAlgorithm) throws ParseException {
+        final var proof = SignedJWT.parse(compact);
+        assertThat(proof.getHeader().getAlgorithm().getName())
+                .isEqualTo(expectedAlgorithm);
+        assertThat(proof.getHeader().getJWK())
+                .isEqualTo(wallet.getDpopPublicKey());
+        assertThat(JdkSignature.verifies(proof, wallet.getDpopPublicKey()))
+                .isTrue();
+    }
+
     /** A conformant proof for a request to {@code uri}, signed with the Wallet's DPoP key. */
     private String createDpopProofForToken(String uri, String method, String nonce) {
-        return DpopProof.forRequest(method, uri)
+        return wallet.dpopProof(method, uri)
                 .nonce(nonce)
-                .signedWith(wallet.getDpopKeyPair(), wallet.getDpopPublicKey())
                 .build();
     }
 }

@@ -1,10 +1,15 @@
 package ch.admin.bj.swiyu.swiyu_test_wallet.wallet.credential;
 
 import ch.admin.bj.swiyu.gen.verifier.model.DcqlClaimDto;
+import ch.admin.bj.swiyu.gen.verifier.model.RequestObject;
+import ch.admin.bj.swiyu.swiyu_test_wallet.util.JwtSupport;
+import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.WalletSigningAlgorithms;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.artefact.KeyBindingJwt;
+import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.jwk.JWK;
 
 import java.util.List;
+import java.util.Optional;
 
 /**
  * A Verifiable Credential the Wallet holds: the SD-JWT VC the Credential Issuer issued and the holder key it is bound to
@@ -14,6 +19,13 @@ import java.util.List;
  * @param holderKey the signing key matched to the public key in the credential's confirmation claim
  */
 public record HeldCredential(String sdJwt, HolderKey holderKey) {
+
+    /** OID4VP B.3.4 distinguishes the Issuer's SD-JWT from the holder's Key Binding JWT. */
+    public Optional<String> algorithmMismatch(RequestObject request) {
+        final var holderAlg = holderKey instanceof HolderKey.Ed25519 ? JWSAlgorithm.Ed25519 : JWSAlgorithm.ES256;
+        final var issuerAlg = JwtSupport.parse(sdJwt.split("~", 2)[0]).getHeader().getAlgorithm();
+        return WalletSigningAlgorithms.presentationMismatch(request, issuerAlg, holderAlg);
+    }
 
     public JWK holderPublicKey() {
         return holderKey.publicKey();

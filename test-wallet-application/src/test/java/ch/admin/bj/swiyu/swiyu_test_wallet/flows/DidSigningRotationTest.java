@@ -23,7 +23,6 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.util.JwtSupport;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.WalletBatchEntry;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.WalletProfile;
-import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.DPoPSupport;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.TrustedWalletSigner;
 import com.nimbusds.jwt.SignedJWT;
 import org.junit.jupiter.api.AfterEach;
@@ -147,8 +146,8 @@ class DidSigningRotationTest extends BaseTest {
                 assertThat(mockServerClient.retrieveRecordedRequests(callback)).isEmpty();
 
                 // When
-                final var proof = DPoPSupport.createDpopProofForToken(entry.getIssuerTokenUri().toString(),
-                        wallet.collectDPoPNonce(entry), wallet.getDpopKeyPair(), wallet.getDpopPublicKey(),
+                final var proof = wallet.createDpopProof(entry.getIssuerTokenUri().toString(),
+                        wallet.collectDPoPNonce(entry),
                         entry.getToken().getRefreshToken());
                 entry.setToken(wallet.collectRefreshTokenWithDPoP(entry, proof));
                 wallet.setTrustedCredentialSigner(next);

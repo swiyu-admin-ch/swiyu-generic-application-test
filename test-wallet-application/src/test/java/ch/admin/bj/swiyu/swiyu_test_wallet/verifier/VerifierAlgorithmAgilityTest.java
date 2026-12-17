@@ -11,6 +11,7 @@ import ch.admin.bj.swiyu.gen.verifier.model.VerificationStatus;
 import ch.admin.bj.swiyu.swiyu_test_wallet.BaseTest;
 import ch.admin.bj.swiyu.swiyu_test_wallet.CompleteEnvironmentTestConfiguration;
 import ch.admin.bj.swiyu.swiyu_test_wallet.config.IssuerImageConfig;
+import ch.admin.bj.swiyu.swiyu_test_wallet.config.IssuerMetadataFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.IssuerHandle;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.IssuerRuntimeFactory;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.IssuerVariant;
@@ -296,7 +297,7 @@ class VerifierAlgorithmAgilityTest extends BaseTest {
                 config,
                 imageConfig,
                 imageConfig.getBaseImage() + ":" + imageConfig.getImageTag(),
-                null,
+                IssuerMetadataFixtures.credentialSigningMetadata("Ed25519"),
                 null
         ));
     }

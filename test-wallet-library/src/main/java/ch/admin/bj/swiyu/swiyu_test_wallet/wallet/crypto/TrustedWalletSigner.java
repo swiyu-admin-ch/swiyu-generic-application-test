@@ -69,7 +69,7 @@ public record TrustedWalletSigner(String keyId, JWK publicKey) {
 
     private void validateSignature(SignedJWT jwt, String jwtType, String profileVersion) throws JOSEException {
         final var header = jwt.getHeader();
-        if (!expectedAlgorithm().equals(header.getAlgorithm())
+        if (!matchesAlgorithm(header.getAlgorithm())
                 || header.getType() == null || !jwtType.equals(header.getType().getType())
                 || !profileVersion.equals(header.getCustomParam("profile_version"))
                 || !keyId.equals(header.getKeyID())
@@ -79,8 +79,9 @@ public record TrustedWalletSigner(String keyId, JWK publicKey) {
         }
     }
 
-    private JWSAlgorithm expectedAlgorithm() {
-        return publicKey instanceof ECKey ? JWSAlgorithm.ES256 : JWSAlgorithm.Ed25519;
+    private boolean matchesAlgorithm(JWSAlgorithm actual) {
+        final var expected = publicKey instanceof ECKey ? JWSAlgorithm.ES256 : JWSAlgorithm.Ed25519;
+        return expected.equals(actual) && (publicKey.getAlgorithm() == null || publicKey.getAlgorithm().equals(actual));
     }
 
     private JWSVerifier signatureVerifier() throws JOSEException {

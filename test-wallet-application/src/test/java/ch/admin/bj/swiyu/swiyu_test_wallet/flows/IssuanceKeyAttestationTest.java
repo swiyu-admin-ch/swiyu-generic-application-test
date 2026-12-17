@@ -9,6 +9,7 @@ import ch.admin.bj.swiyu.gen.verifier.model.VerificationStatus;
 import ch.admin.bj.swiyu.swiyu_test_wallet.BaseTest;
 import ch.admin.bj.swiyu.swiyu_test_wallet.config.EnvironmentConfig;
 import ch.admin.bj.swiyu.swiyu_test_wallet.config.IssuerImageConfig;
+import ch.admin.bj.swiyu.swiyu_test_wallet.config.IssuerMetadataFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.config.MockAttestationAuthority;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.IssuerHandle;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.IssuerRuntimeFactory;
@@ -23,7 +24,6 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.sdjwt.SdJwtBatchAssert;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.JwtProof;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.WalletBatchEntry;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.WalletProfile;
-import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.artefact.DpopProof;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.artefact.KeyAttestation;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.JdkSignature;
 import com.nimbusds.jose.JOSEException;
@@ -36,8 +36,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.client.HttpClientErrorException;
@@ -65,7 +65,8 @@ class IssuanceKeyAttestationTest extends BaseTest {
         wallet.setMockAttestationAuthority(mockAttestationAuthority);
     }
 
-    @Test
+    @ParameterizedTest(name = "Attested issuance with {0}")
+    @CsvSource({"Bearer,Bearer", "ES256,DPoP", "Ed25519,DPoP"})
     @XrayTest(
             key = "EIDOMNI-893",
             summary = "Bound SD-JWT credential issuance succeeds when key attestation is valid",
@@ -79,8 +80,9 @@ class IssuanceKeyAttestationTest extends BaseTest {
     @Tag(ReportingTags.UCI_I1A_CREATE_VERIFIABLE_CREDENTIALS)
     @Tag(ReportingTags.UCV_O2_SUBMIT_VERIFICATION_PRESENTATION)
     @Tag(ReportingTags.UCV_O2A_VERIFY_PRESENTATION_SUBMISSION_AND_SD_JWT_CREDENTIAL)
-    void boundNonDeferredCredential_whenKeyAttestationIsValid_thenSuccess() throws ParseException {
+    void boundNonDeferredCredential_whenKeyAttestationIsValid_thenSuccess(String protection, String tokenType) throws ParseException {
         // Given
+        useTokenProtection(protection);
         wallet.setMockAttestationAuthority(mockAttestationAuthority);
         final Map<String, Object> subjectClaims = CredentialSubjectFixtures.completeEmployeeProfile();
         final String supportedMetadataId = CredentialConfigurationFixtures.UNIVERSITY_EXAMPLE_HIGH_KEY_ATTESTATION_REQUIRED_SD_JWT;
@@ -90,6 +92,8 @@ class IssuanceKeyAttestationTest extends BaseTest {
                 subjectClaims);
         final WalletBatchEntry batchEntry = wallet.collectOffer(toUri(offer.getOfferDeeplink()));
         // Then
+        assertThat(batchEntry.getToken().getTokenType())
+                .isEqualToIgnoringCase(tokenType);
         assertThat(batchEntry.getLastRequestProofs()).hasSize(CredentialConfigurationFixtures.BATCH_SIZE);
         for (final var proof : batchEntry.getLastRequestProofs()) {
             final var header = SignedJWT.parse(proof).getHeader();
@@ -371,9 +375,8 @@ class IssuanceKeyAttestationTest extends BaseTest {
         final String dpopKeyAttestation = KeyAttestation.forKey(wallet.getDpopPublicKey(), dpopNonce)
                 .signedByEd25519(dpopSigningKey, authority.getKid(), authority.getIssuerClaim())
                 .build();
-        final String dpop = DpopProof.forRequest("POST", entry.getIssuerTokenUri().toString())
+        final String dpop = wallet.dpopProof("POST", entry.getIssuerTokenUri().toString())
                 .nonce(dpopNonce)
-                .signedWith(wallet.getDpopKeyPair(), wallet.getDpopPublicKey())
                 .keyAttestation(dpopKeyAttestation)
                 .build();
         entry.setToken(wallet.collectTokenWithDPoP(entry, dpop));
@@ -415,7 +418,7 @@ class IssuanceKeyAttestationTest extends BaseTest {
                 isolatedIssuerConfig,
                 isolatedImageConfig,
                 imageName,
-                null,
+                IssuerMetadataFixtures.signingMetadata(true, "ES256"),
                 null,
                 attestationAuthority
         ));

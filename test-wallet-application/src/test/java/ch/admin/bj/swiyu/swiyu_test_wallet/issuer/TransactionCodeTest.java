@@ -15,7 +15,6 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.sdjwt.SdJwtBatchAssert;
 import ch.admin.bj.swiyu.swiyu_test_wallet.util.JsonConverter;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.UseWallet;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.WalletBatchEntry;
-import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.DPoPSupport;
 
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Tag;
@@ -292,17 +291,13 @@ class TransactionCodeTest extends BaseTest {
         secondWalletEntry.setTransactionCode(credentialOffer.getTxCode());
 
         final String firstDpopNonce = wallet.collectDPoPNonce(firstWalletEntry);
-        final String firstDpopProof = DPoPSupport.createDpopProofForToken(
+        final String firstDpopProof = wallet.createDpopProof(
                 firstWalletEntry.getIssuerTokenUri().toString(),
-                firstDpopNonce,
-                wallet.getDpopKeyPair(),
-                wallet.getDpopPublicKey());
+                firstDpopNonce);
         final String secondDpopNonce = wallet.collectDPoPNonce(secondWalletEntry);
-        final String secondDpopProof = DPoPSupport.createDpopProofForToken(
+        final String secondDpopProof = wallet.createDpopProof(
                 secondWalletEntry.getIssuerTokenUri().toString(),
-                secondDpopNonce,
-                wallet.getDpopKeyPair(),
-                wallet.getDpopPublicKey());
+                secondDpopNonce);
 
         final CyclicBarrier tokenRequestBarrier = new CyclicBarrier(2);
         final Callable<Object> firstTokenRequest = () -> {

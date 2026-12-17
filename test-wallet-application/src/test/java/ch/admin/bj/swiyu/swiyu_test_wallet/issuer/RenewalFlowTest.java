@@ -84,8 +84,8 @@ class RenewalFlowTest extends BaseTest {
         entry.setCredentialConfigurationSupported();
 
         final String nonceInitial = wallet.collectDPoPNonce(entry);
-        final String tokenDPoP = DPoPSupport.createDpopProofForToken(
-                entry.getIssuerTokenUri().toString(), nonceInitial, wallet.getDpopKeyPair(), wallet.getDpopPublicKey()
+        final String tokenDPoP = wallet.createDpopProof(
+                entry.getIssuerTokenUri().toString(), nonceInitial
         );
         entry.setToken(wallet.collectTokenWithDPoP(entry, tokenDPoP));
         
@@ -145,8 +145,8 @@ class RenewalFlowTest extends BaseTest {
 
         log.info("Retrieve a refresh token");
         String nonce = wallet.collectCNonce(entry);
-        String dpop = DPoPSupport.createDpopProofForToken(
-                entry.getIssuerTokenUri().toString(), nonce, wallet.getDpopKeyPair(), wallet.getDpopPublicKey(),
+        String dpop = wallet.createDpopProof(
+                entry.getIssuerTokenUri().toString(), nonce,
                 entry.getToken().getRefreshToken());
         final OAuthToken token = wallet.collectRefreshTokenWithDPoP(entry, dpop);
         entry.setToken(token);
@@ -206,11 +206,9 @@ class RenewalFlowTest extends BaseTest {
                 .isNotBlank();
 
         final String nonce = wallet.collectCNonce(entry);
-        final String dpop = DPoPSupport.createDpopProofForToken(
+        final String dpop = wallet.createDpopProof(
                 entry.getIssuerTokenUri().toString(),
                 nonce,
-                wallet.getDpopKeyPair(),
-                wallet.getDpopPublicKey(),
                 entry.getToken().getRefreshToken()
         );
         entry.setToken(wallet.collectRefreshTokenWithDPoP(entry, dpop));
@@ -264,8 +262,8 @@ class RenewalFlowTest extends BaseTest {
 
         log.info("Retrieve a refresh token");
         String nonce = wallet.collectCNonce(entry);
-        String dpop = DPoPSupport.createDpopProofForToken(
-                entry.getIssuerTokenUri().toString(), nonce, wallet.getDpopKeyPair(), wallet.getDpopPublicKey(),
+        String dpop = wallet.createDpopProof(
+                entry.getIssuerTokenUri().toString(), nonce,
                 entry.getToken().getRefreshToken());
         final OAuthToken token = wallet.collectRefreshTokenWithDPoP(entry, dpop);
         entry.setToken(token);
@@ -317,8 +315,8 @@ class RenewalFlowTest extends BaseTest {
 
         log.info("Retrieve a refresh token");
         String nonce = wallet.collectCNonce(entry);
-        String dpop = DPoPSupport.createDpopProofForToken(
-                entry.getIssuerTokenUri().toString(), nonce, wallet.getDpopKeyPair(), wallet.getDpopPublicKey(),
+        String dpop = wallet.createDpopProof(
+                entry.getIssuerTokenUri().toString(), nonce,
                 entry.getToken().getRefreshToken());
         final OAuthToken token = wallet.collectRefreshTokenWithDPoP(entry, dpop);
         entry.setToken(token);
@@ -371,8 +369,8 @@ class RenewalFlowTest extends BaseTest {
 
         log.info("Retrieve a refresh token");
         String nonce = wallet.collectCNonce(entry);
-        String dpop = DPoPSupport.createDpopProofForToken(
-                entry.getIssuerTokenUri().toString(), nonce, wallet.getDpopKeyPair(), wallet.getDpopPublicKey(),
+        String dpop = wallet.createDpopProof(
+                entry.getIssuerTokenUri().toString(), nonce,
                 entry.getToken().getRefreshToken());
         final OAuthToken token = wallet.collectRefreshTokenWithDPoP(entry, dpop);
         entry.setToken(token);
@@ -436,11 +434,9 @@ class RenewalFlowTest extends BaseTest {
 
         log.info("Retrieve a refresh token");
         String nonce = wallet.collectCNonce(entry);
-        String dpop = DPoPSupport.createDpopProofForToken(
+        String dpop = wallet.createDpopProof(
                 entry.getIssuerTokenUri().toString(),
                 nonce,
-                wallet.getDpopKeyPair(),
-                wallet.getDpopPublicKey(),
                 entry.getToken().getRefreshToken()
         );
         final OAuthToken token = wallet.collectRefreshTokenWithDPoP(entry, dpop);
@@ -452,8 +448,8 @@ class RenewalFlowTest extends BaseTest {
         entry.createProofs(nonce);
 
         final String credentialNonce = wallet.collectDPoPNonce(entry);
-        final String dpopCredential = DPoPSupport.createDpopProofForToken(entry.getIssuerCredentialUri().toString(),
-                credentialNonce, wallet.getDpopKeyPair(), wallet.getDpopPublicKey(), token.getAccessToken());
+        final String dpopCredential = wallet.createDpopProof(entry.getIssuerCredentialUri().toString(),
+                credentialNonce, token.getAccessToken());
         log.info("Renew valid credentials using the refresh token");
 
         final var firstResponse = wallet.postCredentialRequest(entry, dpopCredential);
@@ -496,8 +492,8 @@ class RenewalFlowTest extends BaseTest {
 
         log.info("Retrieve a refresh token");
         String nonce = wallet.collectCNonce(entry);
-        String dpop = DPoPSupport.createDpopProofForToken(
-                entry.getIssuerTokenUri().toString(), nonce, wallet.getDpopKeyPair(), wallet.getDpopPublicKey(),
+        String dpop = wallet.createDpopProof(
+                entry.getIssuerTokenUri().toString(), nonce,
                 entry.getToken().getRefreshToken());
         final OAuthToken token = wallet.collectRefreshTokenWithDPoP(entry, dpop);
         entry.setToken(token);
@@ -557,11 +553,9 @@ class RenewalFlowTest extends BaseTest {
         entry.setToken(tamperedToken);
 
         final String nonce = wallet.collectCNonce(entry);
-        final String dpop = DPoPSupport.createDpopProofForToken(
+        final String dpop = wallet.createDpopProof(
                 entry.getIssuerTokenUri().toString(),
                 nonce,
-                wallet.getDpopKeyPair(),
-                wallet.getDpopPublicKey(),
                 tamperedToken.getRefreshToken()
         );
 
@@ -643,11 +637,9 @@ class RenewalFlowTest extends BaseTest {
         initializeCredentials(entry);
 
         final String nonce = wallet.collectCNonce(entry);
-        final String dpop = DPoPSupport.createDpopProofForToken(
+        final String dpop = wallet.createDpopProof(
                 entry.getIssuerTokenUri().toString(),
                 nonce,
-                wallet.getDpopKeyPair(),
-                wallet.getDpopPublicKey(),
                 entry.getToken().getRefreshToken()
         );
 
@@ -694,11 +686,9 @@ class RenewalFlowTest extends BaseTest {
         );
 
         final String nonce = wallet.collectCNonce(entry);
-        final String dpop = DPoPSupport.createDpopProofForToken(
+        final String dpop = wallet.createDpopProof(
                 entry.getIssuerTokenUri().toString(),
                 nonce,
-                wallet.getDpopKeyPair(),
-                wallet.getDpopPublicKey(),
                 entry.getToken().getRefreshToken()
         );
 
@@ -944,11 +934,9 @@ class RenewalFlowTest extends BaseTest {
 
     private void performRefresh(WalletBatchEntry entry) {
         String nonce = wallet.collectCNonce(entry);
-        String dpop = DPoPSupport.createDpopProofForToken(
+        String dpop = wallet.createDpopProof(
                 entry.getIssuerTokenUri().toString(),
                 nonce,
-                wallet.getDpopKeyPair(),
-                wallet.getDpopPublicKey(),
                 entry.getToken().getRefreshToken()
         );
 
@@ -960,11 +948,9 @@ class RenewalFlowTest extends BaseTest {
         entry.createProofs(nonce);
 
         nonce = wallet.collectDPoPNonce(entry);
-        DPoPSupport.createDpopProofForToken(
+        wallet.createDpopProof(
                 entry.getIssuerCredentialUri().toString(),
                 nonce,
-                wallet.getDpopKeyPair(),
-                wallet.getDpopPublicKey(),
                 refreshedToken.getAccessToken()
         );
 

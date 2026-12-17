@@ -10,7 +10,6 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialConfigurationFixtur
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.api_error.ApiErrorAssert;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.WalletBatchEntry;
-import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.DPoPSupport;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
@@ -78,8 +77,8 @@ class RefreshTokenWithoutRotationTest extends BaseTest {
     }
 
     private String refreshProof(final WalletBatchEntry entry) {
-        return DPoPSupport.createDpopProofForToken(entry.getIssuerTokenUri().toString(),
-                wallet.collectDPoPNonce(entry), wallet.getDpopKeyPair(), wallet.getDpopPublicKey(),
+        return wallet.createDpopProof(entry.getIssuerTokenUri().toString(),
+                wallet.collectDPoPNonce(entry),
                 entry.getToken().getRefreshToken());
     }
 }

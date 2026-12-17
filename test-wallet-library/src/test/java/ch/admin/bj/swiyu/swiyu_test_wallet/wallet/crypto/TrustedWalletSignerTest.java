@@ -55,6 +55,24 @@ class TrustedWalletSignerTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("signedDocuments")
+    void signedDocument_whenTrustedJwkDeclaresAnotherAlgorithm_thenRejectsValidSignature(
+            final JWSAlgorithm algorithm, final PublicKey publicKey, final String compactJwt) throws Exception {
+        // Given
+        final var parameters = KeyUtil.createPublicJwk(publicKey).toJSONObject();
+        parameters.put("alg", "ES384");
+        final var signer = new TrustedWalletSigner(KID, JWK.parse(parameters));
+        assertThat(JdkSignature.verifies(SignedJWT.parse(compactJwt), signer.publicKey()))
+                .as("The %s signature is valid before applying the JWK algorithm constraint", algorithm)
+                .isTrue();
+
+        // When / Then
+        assertThatThrownBy(() -> signer.verify(compactJwt, JWT_TYPE, PROFILE))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("trusted signer");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("signedDocuments")
     void signedDocument_whenKeyIdentifierDoesNotMatchTrust_thenRejects(
             final JWSAlgorithm algorithm, final PublicKey publicKey, final String compactJwt) {
         final var trustedSigner = new TrustedWalletSigner("did:example:verifier#other", publicKey);

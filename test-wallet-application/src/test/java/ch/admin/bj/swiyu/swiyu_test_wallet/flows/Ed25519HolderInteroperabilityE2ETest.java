@@ -23,7 +23,8 @@ import com.nimbusds.jose.jwk.KeyUse;
 import com.nimbusds.jose.jwk.gen.OctetKeyPairGenerator;
 import com.nimbusds.jwt.SignedJWT;
 import org.junit.jupiter.api.Tag;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.List;
 import java.util.Map;
@@ -38,7 +39,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @UseWallet(dpop = true, encryption = true)
 class Ed25519HolderInteroperabilityE2ETest extends BaseTest {
 
-    @Test
+    @ParameterizedTest(name = "Ed25519 holder with DPoP {0}")
+    @ValueSource(strings = {"ES256", "Ed25519"})
     @XrayTest(key = "EIDOMNI-1691",
             summary = "Issuer and Verifier support the same genuinely issued Ed25519 holder binding",
             description = """
@@ -54,8 +56,9 @@ class Ed25519HolderInteroperabilityE2ETest extends BaseTest {
     @Tag(ReportingTags.HAPPY_PATH)
     @Tag(ReportingTags.UCI_I1_ISSUING_VERIFIABLE_CREDENTIALS)
     @Tag(ReportingTags.UCV_O2_SUBMIT_VERIFICATION_PRESENTATION)
-    void holderAlgorithm_whenBothComponentsAdvertiseEd25519_thenGenuineCredentialCanBePresented() throws Exception {
+    void holderAlgorithm_whenBothComponentsAdvertiseEd25519_thenGenuineCredentialCanBePresented(String dpopAlgorithm) throws Exception {
         // Given
+        wallet.useDpopAlgorithm(JWSAlgorithm.parse(dpopAlgorithm));
         wallet.setTrustedCredentialSigner(new TrustedWalletSigner(
                 issuerConfig.getIssuerAssertKeyId(), issuerConfig.getKeyPair().getPublic()));
         final var claims = CredentialSubjectFixtures.completeEmployeeProfile();
@@ -66,6 +69,12 @@ class Ed25519HolderInteroperabilityE2ETest extends BaseTest {
                 .getProofTypesSupported().get("jwt").getProofSigningAlgValuesSupported()).contains("Ed25519");
         final var holderKey = new OctetKeyPairGenerator(Curve.Ed25519).algorithm(JWSAlgorithm.Ed25519)
                 .keyUse(KeyUse.SIGNATURE).keyID("ed25519-holder").generate();
+        assertThat(entry.getToken().getTokenType())
+                .isEqualTo("DPoP");
+        assertThat(wallet.getDpopPublicKey().getAlgorithm().getName())
+                .isEqualTo(dpopAlgorithm);
+        assertThat(wallet.getDpopPublicKey().computeThumbprint())
+                .isNotEqualTo(holderKey.computeThumbprint());
         entry.setCNonce(wallet.collectCNonce(entry));
         entry.setProofsFromJwt(List.of(JwtProof.ed25519(entry.getIssuerMetadata().getCredentialIssuer(),
                 entry.getCNonce(), holderKey)));

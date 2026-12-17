@@ -17,7 +17,6 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialSubjectFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.util.SwiyuDeeplink;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.UseWallet;
-import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.DPoPSupport;
 import com.nimbusds.jose.crypto.ECDSAVerifier;
 import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.util.JSONObjectUtils;
@@ -158,9 +157,8 @@ class RenewalSigningKeyRotationTest extends BaseTest {
 
         try {
             final var renewalMetadata = signedMetadata(metadataUri);
-            final var refreshProof = DPoPSupport.createDpopProofForToken(
-                    entry.getIssuerTokenUri().toString(), wallet.collectDPoPNonce(entry),
-                    wallet.getDpopKeyPair(), wallet.getDpopPublicKey(), entry.getToken().getRefreshToken());
+            final var refreshProof = wallet.createDpopProof(
+                    entry.getIssuerTokenUri().toString(), wallet.collectDPoPNonce(entry), entry.getToken().getRefreshToken());
             entry.setToken(wallet.collectRefreshTokenWithDPoP(entry, refreshProof));
             entry.generateHolderKeys(1);
             entry.createProofs(wallet.collectCNonce(entry));
