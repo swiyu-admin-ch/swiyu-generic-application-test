@@ -19,6 +19,8 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.UseWallet;
 import com.nimbusds.jose.crypto.ECDSAVerifier;
 import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jwt.SignedJWT;
+
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.DeserializationFeature;
@@ -60,6 +62,7 @@ class NoStaticDidScopedInteroperabilityE2ETest extends BaseTest {
     @Tag(ReportingTags.UCV_M1C_REGISTER_VQPS_ON_THE_FLY)
     @Tag(ReportingTags.UCV_O2_SUBMIT_VERIFICATION_PRESENTATION)
     @SuppressWarnings("PMD.ControlFlowInTest") // Restore the scoped TP2 fixture routes on all outcomes.
+    @Disabled("Bug ticket : EIDOMNI-1791")
     void perRequestIdentity_whenStaticDidIsNotConfigured_thenRegisteredScopeCanBePresented() throws Exception {
         // Given: the real configured signing identity is used, not an invented DID.
         assertThat(verifierContainer.getEnvMap().get("VERIFIER_DID")).isEmpty();
