@@ -5,12 +5,9 @@ import ch.admin.bj.swiyu.jweutil.JweDecryptionLimits;
 import ch.admin.bj.swiyu.jweutil.JweUtil;
 import ch.admin.bj.swiyu.swiyu_test_wallet.config.SwiyuApiVersionConfig;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.credential_response.CredentialResponse;
-import ch.admin.bj.swiyu.swiyu_test_wallet.util.JwtSupport;
-import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.DPoPSupport;
+import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.artefact.KeyAttestation;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.JWESupport;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.WalletJwe;
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.nimbusds.jose.*;
@@ -31,7 +28,6 @@ import tools.jackson.databind.cfg.DateTimeFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.net.URI;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -45,7 +41,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * It reads the wallet's current settings (profile, DPoP key, service location) on every call.
  */
 // This protocol boundary coordinates typed metadata, tokens, request artifacts and credential responses.
-@SuppressWarnings({"PMD.CouplingBetweenObjects", "PMD.CyclomaticComplexity"})
+@SuppressWarnings("PMD.CyclomaticComplexity")
 final class CredentialIssuerClient {
 
     private final Wallet wallet;
@@ -59,20 +55,7 @@ final class CredentialIssuerClient {
         return collectTransactionIdFromDeferredOffer(walletBatchEntry, issuerDeepLink);
     }
     WalletBatchEntry collectTransactionIdFromDeferredOffer(final WalletBatchEntry walletBatchEntry, final URI issuerDeepLink) {
-        walletBatchEntry.receiveDeepLinkAndValidateIt(issuerDeepLink);
-        walletBatchEntry.setIssuerWellKnownConfiguration(getIssuerWellKnownConfiguration(walletBatchEntry));
-        walletBatchEntry.setIssuerMetadata(getIssuerWellKnownMetadata(walletBatchEntry));
-        walletBatchEntry.setCredentialConfigurationSupported();
-
-        if (wallet.getProfile().dpop()) {
-            final String nonceInitial = collectDPoPNonce(walletBatchEntry);
-            final String tokenDPoP = DPoPSupport.createDpopProofForToken(
-                    walletBatchEntry.getIssuerTokenUri().toString(), nonceInitial, wallet.getDpopKeyPair(), wallet.getDpopPublicKey());
-            walletBatchEntry.setToken(collectTokenWithDPoP(walletBatchEntry, tokenDPoP));
-        } else {
-            walletBatchEntry.setToken(collectToken(walletBatchEntry));
-        }
-        walletBatchEntry.generateHolderKeys();
+        receiveOfferAndCollectToken(walletBatchEntry, issuerDeepLink, null);
 
         CredentialResponse deferredCredentialTransactionIdResponse = postCredentialRequestWithFreshProofs(walletBatchEntry);
 
@@ -151,11 +134,7 @@ final class CredentialIssuerClient {
                 .header(HttpHeaders.ACCEPT, APPLICATION_JWT)
                 .retrieve()
                 .body(String.class);
-        final var signer = wallet.getTrustedIssuerMetadataSigner();
-        if (signer == null) {
-            // Historical artifact-inspection tests deliberately read metadata without establishing trust.
-            return JwtSupport.decodePayloadToJsonNode(jwt);
-        }
+        final var signer = wallet.issuerSigner(jwt, wallet.getTrustedIssuerMetadataSigner());
         final var signed = signer.verify(jwt, "openidvci-issuer-metadata+jwt", "swiss-profile-issuance:1.0.0");
         final var metadata = new ObjectMapper().readTree(signed.getPayload().toString());
         requireMetadataIdentifier(metadata, "sub", entry);
@@ -231,14 +210,14 @@ final class CredentialIssuerClient {
         var credentialsArray = credentialsElement.getAsJsonArray();
         assertThat(credentialsArray.size()).isEqualTo(batchEntry.getProofs().size());
 
-        List<String> issued = new ArrayList<>();
-        for (JsonElement elem : credentialsArray) {
-            String jwt = elem.getAsJsonObject().get(CREDENTIAL).getAsString();
-            issued.add(jwt);
-        }
-
-        return issued;
+        return credentialStrings(credentialResponse.getBody());
     }
+
+    private static List<String> credentialStrings(JsonObject response) {
+        return response.getAsJsonArray(CREDENTIALS).asList().stream()
+                .map(element -> element.getAsJsonObject().get(CREDENTIAL).getAsString()).toList();
+    }
+
     private CredentialResponse postCredentialRequestWithFreshProofs(final WalletBatchEntry batchEntry) {
         batchEntry.setCNonce(collectCNonce(batchEntry));
         batchEntry.createProofs();
@@ -320,13 +299,12 @@ final class CredentialIssuerClient {
         if (!DPOP.equals(token.getTokenType())) {
             return null;
         }
-        return DPoPSupport.createDpopProofForToken(
+        final var proof = wallet.createDpopProof(
                 deferredCredentialUri.toString(),
                 collectDPoPNonce(walletEntry),
-                wallet.getDpopKeyPair(),
-                wallet.getDpopPublicKey(),
                 token.getAccessToken()
         );
+        return WalletSigningAlgorithms.checkDpop(walletEntry, proof);
     }
 
     private CredentialResponse rememberDeferredResponse(
@@ -334,12 +312,7 @@ final class CredentialIssuerClient {
         final JsonObject credentialResponse = JsonParser.parseString(responseBody).getAsJsonObject();
 
         if (credentialResponse.has(CREDENTIALS)) {
-            walletEntry.clearIssuedCredentials();
-            final JsonArray credentials = credentialResponse.getAsJsonArray(CREDENTIALS);
-            credentials.forEach(c -> {
-                final String credential = c.getAsJsonObject().get(CREDENTIAL).getAsString();
-                walletEntry.storeReceivedCredential(credential);
-            });
+            walletEntry.storeReceivedCredentials(credentialStrings(credentialResponse), true);
         }
 
         if (credentialResponse.has(TRANSACTION_ID)) {
@@ -446,6 +419,20 @@ final class CredentialIssuerClient {
         return entry;
     }
 
+    private String initialDpopProof(WalletBatchEntry entry) {
+        final var nonce = collectDPoPNonce(entry);
+        final var builder = wallet.dpopProof("POST", entry.getIssuerTokenUri().toString()).nonce(nonce);
+        final var authority = wallet.getMockAttestationAuthority();
+        if (authority != null && entry.selectedConfiguration().path("proof_types_supported")
+                .path("jwt").has("key_attestations_required")) {
+            final var attestation = KeyAttestation.forKey(wallet.getDpopPublicKey(), nonce)
+                    .signedBy(authority.getSigningPrivateKey(), authority.getKid(), authority.getIssuerClaim())
+                    .build();
+            builder.keyAttestation(attestation);
+        }
+        return builder.build();
+    }
+
     /**
      * The steps of the OID4VCI flow before the Credential Request: reads the Credential Offer and the Issuer metadata,
      * exchanges the Pre-Authorized Code for an access token (Token Request) and generates the holder keys. The entry is
@@ -458,10 +445,7 @@ final class CredentialIssuerClient {
         entry.setCredentialConfigurationSupported();
 
         if (wallet.getProfile().dpop()) {
-            final String nonceInitial = collectDPoPNonce(entry);
-            final String tokenDPoP = DPoPSupport.createDpopProofForToken(
-                    entry.getIssuerTokenUri().toString(), nonceInitial, wallet.getDpopKeyPair(), wallet.getDpopPublicKey());
-            entry.setToken(collectTokenWithDPoP(entry, tokenDPoP));
+            entry.setToken(collectTokenWithDPoP(entry, initialDpopProof(entry)));
         } else {
             entry.setToken(collectToken(entry));
         }
@@ -516,17 +500,12 @@ final class CredentialIssuerClient {
         final JsonObject credentialResponse = JsonParser.parseString(responseBody).getAsJsonObject();
 
         if (credentialResponse.has(CREDENTIALS)) {
-
-            final JsonArray credentials = credentialResponse.getAsJsonArray(CREDENTIALS);
-            credentials.forEach(c -> {
-                final String credential = c.getAsJsonObject().get(CREDENTIAL).getAsString();
-                walletEntry.storeReceivedCredential(credential);
-            });
+            walletEntry.storeReceivedCredentials(credentialStrings(credentialResponse), false);
         }
 
         if (credentialResponse.has(TRANSACTION_ID)) {
             final String transactionIdRaw = credentialResponse.get(TRANSACTION_ID).getAsString();
-            walletEntry.setTransactionId(UUID.fromString(transactionIdRaw));
+            walletEntry.beginDeferredIssuance(UUID.fromString(transactionIdRaw));
         }
 
         final CredentialResponse completeCredentialResponse = new CredentialResponse(responseCode, credentialResponse, rawResponse);
@@ -648,6 +627,10 @@ final class CredentialIssuerClient {
         return response.getHeaders().getFirst("dpop-nonce");
     }
     OAuthToken collectTokenWithDPoP(WalletEntry walletEntry, String doPProof) {
+        return collectTokenWithCustomDPoP(walletEntry, WalletSigningAlgorithms.checkDpop(walletEntry, doPProof));
+    }
+
+    OAuthToken collectTokenWithCustomDPoP(WalletEntry walletEntry, String doPProof) {
         final URI tokenUri = wallet.getIssuerContext().getContextualizedUri(walletEntry.getIssuerTokenUri());
         final String preAuthorizedCode = walletEntry.getPreAuthorizedCode();
 
@@ -679,7 +662,7 @@ final class CredentialIssuerClient {
         final ResponseEntity<OAuthToken> response = wallet.getRestClient().post()
                 .uri(tokenUri)
                 .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_FORM_URLENCODED_VALUE)
-                .header(DPOP, doPProof)
+                .header(DPOP, WalletSigningAlgorithms.checkDpop(walletEntry, doPProof))
                 .body(params)
                 .retrieve()
                 .toEntity(OAuthToken.class);
@@ -700,7 +683,7 @@ final class CredentialIssuerClient {
         final ResponseEntity<OAuthToken> response = wallet.getRestClient().post()
                 .uri(tokenUri)
                 .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_FORM_URLENCODED_VALUE)
-                .header(DPOP, doPProof)
+                .header(DPOP, WalletSigningAlgorithms.checkDpop(walletEntry, doPProof))
                 .body(params)
                 .retrieve()
                 .toEntity(OAuthToken.class);
@@ -747,12 +730,11 @@ final class CredentialIssuerClient {
     }
     String generateDpopForCredentialEndpoint(final WalletEntry walletEntry) {
         walletEntry.setCNonce(collectDPoPNonce(walletEntry));
-        return DPoPSupport.createDpopProofForToken(
+        final var proof = wallet.createDpopProof(
                 walletEntry.getIssuerCredentialUri().toString(),
                 walletEntry.getCNonce(),
-                wallet.getDpopKeyPair(),
-                wallet.getDpopPublicKey(),
                 walletEntry.getToken().getAccessToken()
         );
+        return WalletSigningAlgorithms.checkDpop(walletEntry, proof);
     }
 }

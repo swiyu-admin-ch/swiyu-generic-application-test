@@ -23,6 +23,9 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
+import java.util.List;
+import java.util.Map;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
@@ -110,6 +113,49 @@ class WalletRequestSignatureTest {
         server.verify();
     }
 
+    @Test
+    void requestObject_whenEd25519VerifierRequiresEs256Presentations_thenValidRequestIsAccepted()
+            throws JOSEException {
+        // Given
+        final var key = generateKey("Ed25519");
+        publish(key);
+        final var format = Map.of("sd-jwt_alg_values", List.of("ES256"), "kb-jwt_alg_values", List.of("ES256"));
+        final var metadata = Map.of("vp_formats_supported", Map.of("dc+sd-jwt", format));
+        serve(signedRequest(key, CLIENT_ID, metadata), SIGNED_REQUEST);
+
+        // When
+        final var request = wallet.getVerificationRequestObject(DEEPLINK + CLIENT_ID);
+
+        // Then
+        final var restrictions = request.getClientMetadata().getVpFormatsSupported().getDcPlusSdJwt();
+        assertThat(restrictions.getSdJwtAlgValues())
+                .containsExactly("ES256");
+        assertThat(restrictions.getKbJwtAlgValues())
+                .containsExactly("ES256");
+        server.verify();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"sd-jwt_alg_values", "kb-jwt_alg_values"})
+    void requestObject_whenSignedVerifierAdvertisesAnEmptyList_thenRejectsIt(String field) throws JOSEException {
+        // Given
+        final var key = generateKey("ES256");
+        publish(key);
+        final var metadata = Map.of("vp_formats_supported", Map.of("dc+sd-jwt", Map.of(field, List.of())));
+        final var signed = signedRequest(key, CLIENT_ID, metadata);
+        serve(signed, SIGNED_REQUEST);
+        serve(signed, SIGNED_REQUEST);
+
+        // When / Then
+        assertThatThrownBy(() -> wallet.getVerificationRequestObject(DEEPLINK + CLIENT_ID))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining(field);
+        assertThatThrownBy(() -> wallet.getVerificationDetailSigned(DEEPLINK + CLIENT_ID))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining(field);
+        server.verify();
+    }
+
     private void serve(String body, MediaType type) {
         server.expect(requestTo("https://localhost:8443/request"))
                 .andRespond(withSuccess(body, type));
@@ -126,13 +172,17 @@ class WalletRequestSignatureTest {
     }
 
     private static String signedRequest(JWK key, String clientId) throws JOSEException {
+        return signedRequest(key, clientId, null);
+    }
+
+    private static String signedRequest(JWK key, String clientId, Map<String, ?> metadata) throws JOSEException {
         final var header = new JWSHeader.Builder(key instanceof ECKey ? JWSAlgorithm.ES256 : JWSAlgorithm.Ed25519)
                 .type(new JOSEObjectType("oauth-authz-req+jwt"))
                 .customParam("profile_version", "swiss-profile-verification:1.0.0")
                 .keyID(KID).build();
         final var jwt = new SignedJWT(header, new JWTClaimsSet.Builder()
                 .claim("client_id", clientId).claim("nonce", "request-nonce")
-                .claim("response_mode", "direct_post").build());
+                .claim("client_metadata", metadata).claim("response_mode", "direct_post").build());
         jwt.sign(key instanceof ECKey ec ? new ECDSASigner(ec) : new Ed25519Signer(key.toOctetKeyPair()));
         return jwt.serialize();
     }

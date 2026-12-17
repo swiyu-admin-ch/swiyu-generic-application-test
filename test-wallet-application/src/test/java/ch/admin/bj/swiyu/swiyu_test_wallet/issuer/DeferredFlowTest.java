@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -38,6 +39,7 @@ import java.util.stream.Stream;
 import static ch.admin.bj.swiyu.swiyu_test_wallet.util.PathSupport.toUri;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 @SpringBootTest
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -147,7 +149,8 @@ class DeferredFlowTest extends BaseTest {
                 .areUnique();
     }
 
-    @Test
+    @ParameterizedTest(name = "Deferred issuance with {0}")
+    @CsvSource({"Bearer,Bearer", "ES256,DPoP", "Ed25519,DPoP"})
     @XrayTest(
             key = "EIDOMNI-667",
             summary = "Deferred credential issuance respects specification with 202 pending status in V1 API",
@@ -161,8 +164,12 @@ class DeferredFlowTest extends BaseTest {
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCI_I1_ISSUING_VERIFIABLE_CREDENTIALS)
     @Tag(ReportingTags.UCI_I1B_CREATE_DEFERRED_VERIFIABLE_CREDENTIALS)
-    void deferredCredentialRequestV1_whenCredentialNotReady_remainsDeferred() {
+    void deferredCredentialRequestV1_whenCredentialNotReady_remainsDeferred(String protection, String tokenType) {
+        assumeFalse("Ed25519".equals(protection) && "DPoP".equals(tokenType),
+                "Issuer advertises only ES256 for DPoP and rejects Ed25519 at the token endpoint.");
+
         // Given
+        useTokenProtection(protection);
         final Map<String, Object> subjectClaims = CredentialSubjectFixtures.mandatoryClaimsEmployeeProfile();
         final String supportedMetadataId = CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT;
 
@@ -172,6 +179,8 @@ class DeferredFlowTest extends BaseTest {
                 subjectClaims);
         final WalletBatchEntry batchEntry = wallet.collectTransactionIdFromDeferredOffer(toUri(offer.getOfferDeeplink()));
         // Then
+        assertThat(batchEntry.getToken().getTokenType())
+                .isEqualToIgnoringCase(tokenType);
         assertThat(batchEntry.getTransactionId()).isNotNull();
         CredentialResponseAssert.assertThat(batchEntry.getCredentialResponse()).hasCode(202);
         issuerManager.verifyStatus(offer.getManagementId(), CredentialStatusType.DEFERRED);

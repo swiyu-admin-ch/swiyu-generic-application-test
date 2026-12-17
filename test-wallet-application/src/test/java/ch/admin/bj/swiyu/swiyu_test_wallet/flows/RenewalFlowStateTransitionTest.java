@@ -19,7 +19,6 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.api_error.ApiErrorAssert
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.sdjwt.SdJwtBatchAssert;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.UseWallet;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.WalletBatchEntry;
-import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.DPoPSupport;
 import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.Tag;
@@ -69,8 +68,8 @@ class RenewalFlowStateTransitionTest extends BaseTest {
 
         final String nonceInitial = wallet.collectDPoPNonce(entry);
 
-        final String dpopInitial = DPoPSupport.createDpopProofForToken(
-                entry.getIssuerTokenUri().toString(), nonceInitial, wallet.getDpopKeyPair(), wallet.getDpopPublicKey());
+        final String dpopInitial = wallet.createDpopProof(
+                entry.getIssuerTokenUri().toString(), nonceInitial);
 
         final OAuthToken token1 = wallet.collectTokenWithDPoP(entry, dpopInitial);
         entry.setToken(token1);

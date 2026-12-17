@@ -3,6 +3,8 @@ package ch.admin.bj.swiyu.swiyu_test_wallet.flows;
 import ch.admin.bj.swiyu.gen.verifier.model.RequestObject;
 import ch.admin.bj.swiyu.swiyu_test_wallet.config.TrustConfig;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.TrustedWalletSigner;
+import ch.admin.eid.did_sidekicks.DidSidekicksException;
+import ch.admin.eid.didresolver.DidResolveException;
 import ch.admin.eid.didresolver.Did;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.crypto.ECDSAVerifier;
@@ -13,11 +15,13 @@ import com.nimbusds.jwt.SignedJWT;
 import tools.jackson.databind.ObjectMapper;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.text.ParseException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -47,11 +51,18 @@ final class SampleTrustChecks {
             .followRedirects(HttpClient.Redirect.NEVER).build();
     private final ObjectMapper mapper = new ObjectMapper();
 
-    TrustedWalletSigner signer(String did, String keyId) throws Exception {
-        return new TrustedWalletSigner(keyId, resolveKey(did, keyId).toECPublicKey());
+    /** Resolve the configured signing key independently of the ES256 keys used by the trust registries. */
+    TrustedWalletSigner signer(String expectedDid, String keyId)
+            throws DidResolveException, DidSidekicksException, ParseException, IOException, InterruptedException {
+        assertThat(keyId).startsWith(expectedDid + "#");
+        try (var did = new Did(expectedDid)) {
+            final var log = fetch(URI.create(did.getUrl()), IDENTIFIER_HOST, "application/jsonl+json, */*");
+            return new TrustedWalletSigner(keyId, PublishedDidKeys.resolve(did, log, keyId, "verificationMethod"));
+        }
     }
 
-    TrustedWalletSigner verifierSigner(String expectedDid, String keyId) throws Exception {
+    TrustedWalletSigner verifierSigner(String expectedDid, String keyId)
+            throws DidResolveException, DidSidekicksException, ParseException, IOException, InterruptedException {
         assertThat(keyId).startsWith(expectedDid + "#");
         try (var did = new Did(expectedDid)) {
             final var log = fetch(URI.create(did.getUrl()), IDENTIFIER_HOST, "application/jsonl+json, */*");
@@ -162,7 +173,7 @@ final class SampleTrustChecks {
         }
     }
 
-    private String fetch(URI uri, String host, String accept) throws Exception {
+    private String fetch(URI uri, String host, String accept) throws IOException, InterruptedException {
         assertThat("https".equals(uri.getScheme()) && host.equals(uri.getHost()) && uri.getUserInfo() == null
                 && (uri.getPort() == -1 || uri.getPort() == 443)).as("Approved public Sandbox registry endpoint").isTrue();
         final var response = http.send(HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(20))

@@ -1,14 +1,14 @@
 package ch.admin.bj.swiyu.swiyu_test_wallet.wallet.artefact;
 
 import ch.admin.bj.swiyu.dpop.DpopValidationException;
-import ch.admin.bj.swiyu.dpop.DpopConstants;
 import ch.admin.bj.swiyu.dpop.DpopJwtValidator;
 import ch.admin.bj.swiyu.swiyu_test_wallet.util.ECCryptoSupport;
+import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.JdkSignature;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.Sha256Base64Url;
 import com.nimbusds.jose.JOSEException;
+import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.jwk.Curve;
 import com.nimbusds.jose.jwk.ECKey;
-import com.nimbusds.jose.jwk.OctetKeyPair;
 import com.nimbusds.jose.jwk.gen.OctetKeyPairGenerator;
 import com.nimbusds.jwt.SignedJWT;
 import org.junit.jupiter.api.BeforeEach;
@@ -21,6 +21,7 @@ import java.text.ParseException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -61,7 +62,7 @@ class DpopProofTest {
         final Set<String> violated = new LinkedHashSet<>();
         check(violated, "mandatory claims", () -> DpopJwtValidator.validateMandatoryClaims(jwt.getHeader(), jwt.getJWTClaimsSet()));
         check(violated, "typ", () -> DpopJwtValidator.validateTyp(jwt.getHeader()));
-        check(violated, "alg", () -> DpopJwtValidator.validateAlgorithm(jwt.getHeader(), DpopConstants.SUPPORTED_ALGORITHMS));
+        check(violated, "alg", () -> DpopJwtValidator.validateAlgorithm(jwt.getHeader(), List.of("ES256", "Ed25519")));
         check(violated, "public key", () -> DpopJwtValidator.validatePublicKeyNotPrivate(jwt.getHeader().getJWK()));
         check(violated, "signature", () -> DpopJwtValidator.validateSignature(jwt, jwt.getHeader().getJWK()));
         check(violated, "htm", () -> DpopJwtValidator.validateHtm("POST", jwt.getJWTClaimsSet()));
@@ -151,14 +152,23 @@ class DpopProofTest {
     }
 
     @Test
-    void signedWithEd25519_whenUsed_thenOnlyTheAlgorithmIsViolated() throws Exception {
-        final OctetKeyPair edKey = new OctetKeyPairGenerator(Curve.Ed25519).generate();
+    void signedWithEd25519_whenSelected_thenSignsWithTheAdvertisedPublicKey() throws Exception {
+        // Given
+        final var edKey = new OctetKeyPairGenerator(Curve.Ed25519).generate();
 
-        final Set<String> violated = violations(conformant().signedWithEd25519(edKey).build());
+        // When
+        final var proof = SignedJWT.parse(conformant().signedWithEd25519(edKey).build());
 
-        assertThat(violated)
-                .as("Swiss profiles: JWS algorithm MUST be ES256")
-                .contains("alg")
-                .doesNotContain("typ", "htm", "htu", "iat", "ath", "mandatory claims");
+        // Then
+        assertThat(violations(proof.serialize()))
+                .isEmpty();
+        assertThat(proof.getHeader().getAlgorithm())
+                .isEqualTo(JWSAlgorithm.Ed25519);
+        assertThat(proof.getHeader().getJWK())
+                .isEqualTo(edKey.toPublicJWK());
+        assertThat(JdkSignature.verifies(proof, edKey.toPublicJWK()))
+                .isTrue();
+        assertThat(proof.getJWTClaimsSet().getStringClaim("ath"))
+                .isEqualTo(Sha256Base64Url.ofUsAscii(ACCESS_TOKEN));
     }
 }
