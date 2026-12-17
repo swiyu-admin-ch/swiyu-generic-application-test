@@ -36,7 +36,6 @@ import org.bouncycastle.asn1.x9.X9ObjectIdentifiers;
 import org.bouncycastle.util.io.pem.PemObject;
 import org.bouncycastle.util.io.pem.PemWriter;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
@@ -353,7 +352,6 @@ class DidSigningE2ETest extends BaseTest {
                     """)
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCI_S1_CREATE_STATUS_LIST)
-    @Disabled("Bug ticket : EIDOMNI-1730")
     void statusList_whenSec1OmitsPublicKey_thenOriginalSignatureVerifies() throws Exception {
         assertInitialStatusListSignature(false);
     }
