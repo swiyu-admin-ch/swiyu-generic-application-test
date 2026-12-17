@@ -212,8 +212,6 @@ class VerifierAdvertisedAlgorithmsE2ETest extends BaseTest {
     @Tag(ReportingTags.UCV_O2A_VERIFY_PRESENTATION_SUBMISSION_AND_SD_JWT_CREDENTIAL)
     void presentation_whenOneSignatureUsesAnUnadvertisedAlgorithm_thenVerifierRejects(
             String sd, String kb, String incompatibleList) throws JOSEException {
-        assumeFalse(SD_ALGS.equals(incompatibleList) && !advertisedSd.equals(sd) && advertisedKb.equals(kb),
-                "Verifier returns HTTP 200 and SUCCESS for an SD-JWT algorithm outside sd-jwt_alg_values.");
         assumeFalse(KB_ALGS.equals(incompatibleList) && advertisedSd.equals(sd) && !advertisedKb.equals(kb),
                 "Verifier returns HTTP 200 and SUCCESS for a KB-JWT algorithm outside kb-jwt_alg_values.");
 
