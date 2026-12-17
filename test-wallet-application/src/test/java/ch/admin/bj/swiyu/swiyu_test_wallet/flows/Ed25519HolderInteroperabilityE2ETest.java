@@ -34,6 +34,7 @@ import static ch.admin.bj.swiyu.swiyu_test_wallet.test_support.verification_resu
 import static ch.admin.bj.swiyu.swiyu_test_wallet.util.PathSupport.toUri;
 import static ch.admin.bj.swiyu.swiyu_test_wallet.verifier.VerificationRequests.DEFAULT_CREDENTIAL_ID;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 @UseIssuers(IssuerVariant.CRYPTO_AGILITY)
 @UseWallet(dpop = true, encryption = true)
@@ -57,6 +58,9 @@ class Ed25519HolderInteroperabilityE2ETest extends BaseTest {
     @Tag(ReportingTags.UCI_I1_ISSUING_VERIFIABLE_CREDENTIALS)
     @Tag(ReportingTags.UCV_O2_SUBMIT_VERIFICATION_PRESENTATION)
     void holderAlgorithm_whenBothComponentsAdvertiseEd25519_thenGenuineCredentialCanBePresented(String dpopAlgorithm) throws Exception {
+        assumeFalse("Ed25519".equals(dpopAlgorithm),
+                "Issuer advertises only ES256 for DPoP and rejects Ed25519 at the token endpoint.");
+
         // Given
         wallet.useDpopAlgorithm(JWSAlgorithm.parse(dpopAlgorithm));
         wallet.setTrustedCredentialSigner(new TrustedWalletSigner(

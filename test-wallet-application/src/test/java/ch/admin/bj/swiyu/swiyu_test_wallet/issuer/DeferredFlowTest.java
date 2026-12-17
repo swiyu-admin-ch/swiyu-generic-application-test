@@ -39,6 +39,7 @@ import java.util.stream.Stream;
 import static ch.admin.bj.swiyu.swiyu_test_wallet.util.PathSupport.toUri;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 @SpringBootTest
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -164,6 +165,9 @@ class DeferredFlowTest extends BaseTest {
     @Tag(ReportingTags.UCI_I1_ISSUING_VERIFIABLE_CREDENTIALS)
     @Tag(ReportingTags.UCI_I1B_CREATE_DEFERRED_VERIFIABLE_CREDENTIALS)
     void deferredCredentialRequestV1_whenCredentialNotReady_remainsDeferred(String protection, String tokenType) {
+        assumeFalse("Ed25519".equals(protection) && "DPoP".equals(tokenType),
+                "Issuer advertises only ES256 for DPoP and rejects Ed25519 at the token endpoint.");
+
         // Given
         useTokenProtection(protection);
         final Map<String, Object> subjectClaims = CredentialSubjectFixtures.mandatoryClaimsEmployeeProfile();

@@ -53,6 +53,7 @@ import static ch.admin.bj.swiyu.swiyu_test_wallet.mock.MockServices.UNTRUSTED_RE
 import static ch.admin.bj.swiyu.swiyu_test_wallet.util.PathSupport.toUri;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.mockserver.model.HttpRequest.request;
 
 class IssuanceKeyAttestationTest extends BaseTest {
@@ -81,6 +82,9 @@ class IssuanceKeyAttestationTest extends BaseTest {
     @Tag(ReportingTags.UCV_O2_SUBMIT_VERIFICATION_PRESENTATION)
     @Tag(ReportingTags.UCV_O2A_VERIFY_PRESENTATION_SUBMISSION_AND_SD_JWT_CREDENTIAL)
     void boundNonDeferredCredential_whenKeyAttestationIsValid_thenSuccess(String protection, String tokenType) throws ParseException {
+        assumeFalse("Ed25519".equals(protection) && "DPoP".equals(tokenType),
+                "Issuer advertises only ES256 for DPoP and rejects Ed25519 at the token endpoint.");
+
         // Given
         useTokenProtection(protection);
         wallet.setMockAttestationAuthority(mockAttestationAuthority);

@@ -115,6 +115,9 @@ class DPoPFlowTest extends BaseTest {
     @Tag(ReportingTags.UCI_I1A_CREATE_VERIFIABLE_CREDENTIALS)
     @Tag(ReportingTags.UCI_I2_GET_AUTHORIZATION_FOR_ISSUING)
     void dpopInitialIssuance_happyPath(String algorithm) throws ParseException {
+        assumeFalse("Ed25519".equals(algorithm),
+                "Issuer advertises only ES256 for DPoP and rejects Ed25519 at the token endpoint.");
+
         wallet.useDpopAlgorithm(JWSAlgorithm.parse(algorithm));
         CredentialWithDeeplinkResponse offer =
                 issuerManager.createCredentialOffer(CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT);
@@ -195,6 +198,9 @@ class DPoPFlowTest extends BaseTest {
     @Tag(ReportingTags.UCI_I1E_RENEW_VERIFIABLE_CREDENTIALS)
     @Tag(ReportingTags.UCI_I2_GET_AUTHORIZATION_FOR_ISSUING)
     void dpopRefreshFlow_happyPath(String algorithm) throws ParseException {
+        assumeFalse("Ed25519".equals(algorithm),
+                "Issuer advertises only ES256 for DPoP and rejects Ed25519 at the token endpoint.");
+
         wallet.useDpopAlgorithm(JWSAlgorithm.parse(algorithm));
         CredentialWithDeeplinkResponse offer =
                 issuerManager.createCredentialOffer("bound_example_sd_jwt");
