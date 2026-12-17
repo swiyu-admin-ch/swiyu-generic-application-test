@@ -182,8 +182,6 @@ class DidSigningRotationTest extends BaseTest {
     @Tag(ReportingTags.UCV_O1_REQUEST_VERIFICATION_OBJECT)
     void requestObject_whenExpired_thenTheSameSecondaryIdentitySignsTheRenewal(
             final String selected, final String primary) throws Exception {
-        DidSigningFixtures.skipEd25519RequestObjectSigning(selected);
-
         // Given
         final var config = DidSigningFixtures.verifierIdentity(primary);
         final var secondary = DidSigningFixtures.verifierIdentity(selected);
