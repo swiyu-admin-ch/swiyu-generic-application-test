@@ -30,6 +30,7 @@ import java.security.KeyPairGenerator;
 import java.security.NoSuchAlgorithmException;
 import java.security.spec.ECGenParameterSpec;
 import java.text.ParseException;
+import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -356,6 +357,27 @@ class Tp2TrustRegistryMockSupportTest {
                 .isTrue();
         assertThat(nonComplianceTrustList.getJWTClaimsSet().getClaim("non_compliant_actors")).isInstanceOf(List.class);
         assertThat(nonComplianceTrustList.getJWTClaimsSet().getSubject()).isNull();
+    }
+
+    @Test
+    void trustListStatements_whenCustomValuesProvided_thenContainOnlyThoseValues() throws ParseException {
+        final String otherVct = "urn:example:other:vct";
+        SignedJWT protectedIssuanceTrustList = SignedJWT.parse(
+                statementFactory.buildProtectedIssuanceTrustList(Duration.ofMinutes(4), List.of(otherVct))
+        );
+        SignedJWT nonComplianceTrustList = SignedJWT.parse(
+                statementFactory.buildNonComplianceTrustList(Duration.ofMinutes(4), List.of(ISSUER_DID))
+        );
+
+        assertThat(protectedIssuanceTrustList.getJWTClaimsSet().getClaim("vct_values"))
+                .isEqualTo(List.of(otherVct));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> actors = (List<Map<String, Object>>) nonComplianceTrustList
+                .getJWTClaimsSet()
+                .getClaim("non_compliant_actors");
+        assertThat(actors)
+                .extracting(actor -> actor.get("actor"))
+                .containsExactly(ISSUER_DID);
     }
 
     @Test
