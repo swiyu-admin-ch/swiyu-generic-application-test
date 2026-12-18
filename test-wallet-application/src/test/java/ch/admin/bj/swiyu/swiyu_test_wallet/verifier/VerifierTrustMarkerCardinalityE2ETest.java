@@ -291,7 +291,6 @@ class VerifierTrustMarkerCardinalityE2ETest extends BaseTest {
     }
 
     @Test
-    @Disabled("Bug ticket : EIDOMNI-1800")
     @XrayTest(key = "EIDOMNI-1802",
             summary = "Verifier keeps valid piaTS when another piaTS has an invalid signature",
             description = """
@@ -376,7 +375,6 @@ class VerifierTrustMarkerCardinalityE2ETest extends BaseTest {
     }
 
     @Test
-    @Disabled("Bug ticket : EIDOMNI-1800")
     @XrayTest(key = "EIDOMNI-1803",
             summary = "Verifier keeps valid pvaTS when another pvaTS has an invalid signature",
             description = """
