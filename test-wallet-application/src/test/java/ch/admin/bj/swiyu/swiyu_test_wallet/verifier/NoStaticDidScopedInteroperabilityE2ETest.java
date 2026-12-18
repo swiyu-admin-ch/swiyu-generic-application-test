@@ -103,8 +103,8 @@ class NoStaticDidScopedInteroperabilityE2ETest extends BaseTest {
             assertThat(payload.path("client_metadata").path("client_id").asString())
                     .as("client_metadata.client_id")
                     .isEqualTo(payload.path("client_id").asString());
-            assertThat(payload.path("scope").asString()).isEqualTo(scope);
-            assertThat(payload.has("dcql_query")).isFalse();
+            assertThat(payload.has("scope")).isFalse();
+            assertThat(payload.path("dcql_query").path("credentials").size()).isEqualTo(1);
             assertThat(StreamSupport.stream(payload.path("verifier_info").spliterator(), false)
                     .map(info -> info.path("data").asString()).toList()).contains(publishedJwt);
             final RequestObject requestObject = mapper.readValue(signedRequest.getPayload().toString(), RequestObject.class);

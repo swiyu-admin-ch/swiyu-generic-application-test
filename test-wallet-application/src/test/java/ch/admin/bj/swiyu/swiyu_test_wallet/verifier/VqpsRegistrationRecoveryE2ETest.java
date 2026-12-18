@@ -113,12 +113,14 @@ class VqpsRegistrationRecoveryE2ETest extends BaseTest {
             assertThat(signedRequest.getHeader().getKeyID()).isEqualTo(verifierConfig.getVerifierAuthKeyId());
             assertThat(signedRequest.verify(new ECDSAVerifier(trustedVerifierKey))).isTrue();
             final var payload = mapper.readTree(signedRequest.getPayload().toString());
-            assertThat(payload.path("scope").asString()).isEqualTo(scope);
-            assertThat(payload.has("dcql_query")).isFalse();
+            assertThat(payload.has("scope")).isFalse();
+            assertThat(payload.path("dcql_query").path("credentials").size()).isEqualTo(1);
+            assertThat(payload.path("dcql_query").path("credentials").get(0).path("claims").get(0).path("path").get(0).asString())
+                    .isEqualTo("name");
             assertThat(StreamSupport.stream(payload.path("verifier_info").spliterator(), false)
                     .map(info -> info.path("data").asString()).toList()).contains(publishedJwt);
 
-            // Then the Wallet's existing scope resolver consumes the registered statement, not a substitute query.
+            // Then the Wallet consumes the complete DCQL query while the published vqPS remains embedded in verifier_info.
             final RequestObject requestObject = mapper.readValue(signedRequest.getPayload().toString(), RequestObject.class);
             wallet.respondToVerification(requestObject, entry.createSelectiveDisclosurePresentationForSdJwtIndex(0, requestObject));
             final var result = verifierManager.verifyState(verification.getId(), VerificationStatus.SUCCESS);
