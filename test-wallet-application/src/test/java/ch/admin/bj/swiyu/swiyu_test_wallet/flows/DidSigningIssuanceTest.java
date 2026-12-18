@@ -54,7 +54,6 @@ import java.nio.file.Path;
 import java.security.NoSuchAlgorithmException;
 import java.text.ParseException;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 
 import static ch.admin.bj.swiyu.swiyu_test_wallet.util.ContainerUtil.getResourcePath;
@@ -63,7 +62,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 @SpringBootTest
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -96,9 +94,6 @@ class DidSigningIssuanceTest extends BaseTest {
     @Tag(ReportingTags.HAPPY_PATH)
     @Tag(ReportingTags.UCI_M1_PROVIDE_METADATA_RELATED_TO_VCS)
     void discovery_whenJwtRequested_thenEverySignedRouteUsesTheAssertionKey(final String algorithm) throws Exception {
-        assumeFalse(Set.of("ES256", "Ed25519").contains(algorithm),
-                "Signed discovery metadata omits Ed25519 from dpop_signing_alg_values_supported.");
-
         // Given
         final var issuer = startIssuer(algorithm, IssuerVariant.COMPLETE);
         try (var _ = issuer.container()) {
