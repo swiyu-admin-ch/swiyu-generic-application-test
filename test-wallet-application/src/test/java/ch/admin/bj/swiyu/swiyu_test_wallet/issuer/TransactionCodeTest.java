@@ -4,6 +4,7 @@ import app.getxray.xray.junit.customjunitxml.annotations.XrayTest;
 import ch.admin.bj.swiyu.gen.issuer.model.CredentialStatusType;
 import ch.admin.bj.swiyu.gen.issuer.model.CredentialWithDeeplinkResponse;
 import ch.admin.bj.swiyu.gen.issuer.model.OAuthToken;
+import ch.admin.bj.swiyu.gen.issuer.model.TransactionCodeConfig;
 import ch.admin.bj.swiyu.swiyu_test_wallet.BaseTest;
 import ch.admin.bj.swiyu.swiyu_test_wallet.CompleteEnvironmentTestConfiguration;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.IssuerVariant;
@@ -22,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
@@ -138,6 +140,227 @@ class TransactionCodeTest extends BaseTest {
                 .hasBatchSize(CredentialConfigurationFixtures.BATCH_SIZE)
                 .areUnique();
         issuerManager.verifyStatus(credentialOffer.getManagementId(), CredentialStatusType.ISSUED);
+    }
+
+    @ParameterizedTest(name = "[{index}] length={0}")
+    @ValueSource(ints = {4, 8})
+    @XrayTest(
+            key = "EIDOMNI-XXX",
+            summary = "Credential Issuer generates and redeems a numeric transaction code with the configured length",
+            description = """
+                    Given the Business Issuer creates a credential offer requiring a numeric transaction code with a configured length.
+                    When the Wallet redeems the offer with the generated transaction code using DPoP.
+                    Then the Issuer returns a numeric transaction code of that length, advertises the same length in the credential offer, and issues the requested Credential.
+                    Spec: OID4VCI 1.0 §4.1.1, §6.1; Swiss issuance profile §3.5.
+                    """)
+    @Tag(ReportingTags.HAPPY_PATH)
+    @Tag(ReportingTags.UCI_C1_CREATE_A_GENERIC_CREDENTIAL_OFFER)
+    @Tag(ReportingTags.UCI_I1_ISSUING_VERIFIABLE_CREDENTIALS)
+    @Tag(ReportingTags.UCI_I1A_CREATE_VERIFIABLE_CREDENTIALS)
+    @Tag(ReportingTags.UCI_I2_GET_AUTHORIZATION_FOR_ISSUING)
+    void preAuthorizedOffer_whenTransactionCodeLengthIsConfigured_thenCredentialIsIssued(final int length) {
+        // Given
+        final String description = "Enter the code sent by the Business Issuer through a separate channel";
+        final CredentialWithDeeplinkResponse credentialOffer =
+                issuerManager.createCredentialOfferWithTransactionCode(
+                        CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT,
+                        new TransactionCodeConfig()
+                                .useTxCode(true)
+                                .length(length)
+                                .inputMode(TransactionCodeConfig.InputModeEnum.NUMERIC)
+                                .description(description));
+
+        assertThat(credentialOffer.getTxCode())
+                .as("numeric transaction code returned to the Business Issuer")
+                .matches("^[0-9]{%d}$".formatted(length));
+
+        // When the Wallet redeems the offer with the generated transaction code
+        final WalletBatchEntry walletEntry = wallet.createWalletBatchEntry();
+        walletEntry.setTransactionCode(credentialOffer.getTxCode());
+        wallet.collectOffer(walletEntry, toUri(credentialOffer.getOfferDeeplink()));
+
+        // Then
+        final var transactionCodeMetadata = walletEntry.getCredentialOffer().getTransactionCodeMetadata();
+        assertThat(transactionCodeMetadata)
+                .as("transaction-code metadata in the credential offer")
+                .isNotNull();
+        assertThat(transactionCodeMetadata.get("input_mode").getAsString())
+                .as("configured input mode in the credential offer")
+                .isEqualTo("numeric");
+        assertThat(transactionCodeMetadata.get("length").getAsInt())
+                .as("configured transaction-code length in the credential offer")
+                .isEqualTo(length);
+        assertThat(transactionCodeMetadata.get("description").getAsString())
+                .as("configured transaction-code description in the credential offer")
+                .isEqualTo(description);
+        assertThat(walletEntry.getToken().getTokenType())
+                .isEqualTo("DPoP");
+        SdJwtBatchAssert.assertThat(walletEntry.getIssuedCredentials())
+                .hasBatchSize(CredentialConfigurationFixtures.BATCH_SIZE)
+                .areUnique();
+        issuerManager.verifyStatus(credentialOffer.getManagementId(), CredentialStatusType.ISSUED);
+    }
+
+    @Test
+    @XrayTest(
+            key = "EIDOMNI-XXX",
+            summary = "Credential Issuer issues an alphanumeric transaction code when text input mode is configured",
+            description = """
+                    Given the Business Issuer creates a credential offer with a transaction code configured for text input mode and a custom length.
+                    When the Wallet redeems the offer with the returned alphanumeric transaction code using DPoP.
+                    Then the Issuer advertises text input mode and the configured length in the credential offer, accepts the code, and issues the requested Credential.
+                    Spec: OID4VCI 1.0 §4.1.1, §6.1; Swiss issuance profile §3.5.
+                    """)
+    @Tag(ReportingTags.HAPPY_PATH)
+    @Tag(ReportingTags.UCI_C1_CREATE_A_GENERIC_CREDENTIAL_OFFER)
+    @Tag(ReportingTags.UCI_I1_ISSUING_VERIFIABLE_CREDENTIALS)
+    @Tag(ReportingTags.UCI_I1A_CREATE_VERIFIABLE_CREDENTIALS)
+    @Tag(ReportingTags.UCI_I2_GET_AUTHORIZATION_FOR_ISSUING)
+    void preAuthorizedOffer_whenTransactionCodeInputModeIsText_thenAlphanumericCodeIsIssued() {
+        // Given
+        final int length = 8;
+        final String description = "Enter the alphanumeric code sent by e-mail";
+        final CredentialWithDeeplinkResponse credentialOffer =
+                issuerManager.createCredentialOfferWithTransactionCode(
+                        CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT,
+                        new TransactionCodeConfig()
+                                .useTxCode(true)
+                                .length(length)
+                                .inputMode(TransactionCodeConfig.InputModeEnum.TEXT)
+                                .description(description));
+
+        assertThat(credentialOffer.getTxCode())
+                .as("text transaction code returned to the Business Issuer")
+                .matches("^[A-Za-z0-9]{%d}$".formatted(length));
+        assertThat(credentialOffer.getTxCode())
+                .as("text transaction code is not restricted to digits")
+                .containsPattern("[A-Za-z]");
+
+        // When the Wallet redeems the offer with the alphanumeric transaction code
+        final WalletBatchEntry walletEntry = wallet.createWalletBatchEntry();
+        walletEntry.setTransactionCode(credentialOffer.getTxCode());
+        wallet.collectOffer(walletEntry, toUri(credentialOffer.getOfferDeeplink()));
+
+        // Then
+        final var transactionCodeMetadata = walletEntry.getCredentialOffer().getTransactionCodeMetadata();
+        assertThat(transactionCodeMetadata)
+                .as("transaction-code metadata in the credential offer")
+                .isNotNull();
+        assertThat(transactionCodeMetadata.get("input_mode").getAsString())
+                .as("configured input mode in the credential offer")
+                .isEqualTo("text");
+        assertThat(transactionCodeMetadata.get("length").getAsInt())
+                .as("configured transaction-code length in the credential offer")
+                .isEqualTo(length);
+        assertThat(transactionCodeMetadata.get("description").getAsString())
+                .as("configured transaction-code description in the credential offer")
+                .isEqualTo(description);
+        assertThat(walletEntry.getToken().getTokenType())
+                .isEqualTo("DPoP");
+        SdJwtBatchAssert.assertThat(walletEntry.getIssuedCredentials())
+                .hasBatchSize(CredentialConfigurationFixtures.BATCH_SIZE)
+                .areUnique();
+        issuerManager.verifyStatus(credentialOffer.getManagementId(), CredentialStatusType.ISSUED);
+    }
+
+    @Test
+    @XrayTest(
+            key = "EIDOMNI-XXX",
+            summary = "Credential Issuer accepts the correct text transaction code after a mistyped attempt",
+            description = """
+                    Given the Business Issuer creates a credential offer whose transaction code uses text input mode.
+                    When the Wallet sends a wrong transaction code and then retries with the correct text transaction code.
+                    Then the Issuer answers invalid_tx_code to the first attempt, keeps the offer redeemable, and issues the Credential on retry.
+                    Spec: OID4VCI 1.0 §6.1, §6.3; Swiss issuance profile §3.5, §6.3.
+                    """)
+    @Tag(ReportingTags.EDGE_CASE)
+    @Tag(ReportingTags.UCI_C1_CREATE_A_GENERIC_CREDENTIAL_OFFER)
+    @Tag(ReportingTags.UCI_I1_ISSUING_VERIFIABLE_CREDENTIALS)
+    @Tag(ReportingTags.UCI_I1A_CREATE_VERIFIABLE_CREDENTIALS)
+    @Tag(ReportingTags.UCI_I2_GET_AUTHORIZATION_FOR_ISSUING)
+    void preAuthorizedOffer_whenTextTransactionCodeIsMistyped_thenRetryWithCorrectCodeIssuesCredential() {
+        // Given
+        final CredentialWithDeeplinkResponse credentialOffer =
+                issuerManager.createCredentialOfferWithTransactionCode(
+                        CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT,
+                        new TransactionCodeConfig()
+                                .useTxCode(true)
+                                .length(8)
+                                .inputMode(TransactionCodeConfig.InputModeEnum.TEXT));
+        assertThat(credentialOffer.getTxCode())
+                .as("text transaction code returned to the Business Issuer")
+                .matches("^[A-Za-z0-9]{8}$");
+        final String wrongTextTransactionCode = "!!!!!!!!";
+
+        // When the holder sends a wrong transaction code
+        final WalletBatchEntry mistypedWalletEntry = wallet.createWalletBatchEntry();
+        mistypedWalletEntry.setTransactionCode(wrongTextTransactionCode);
+        final HttpClientErrorException mistypedException = assertThrows(
+                HttpClientErrorException.class,
+                () -> wallet.collectOffer(mistypedWalletEntry, toUri(credentialOffer.getOfferDeeplink())));
+
+        // Then the offer remains redeemable and the correct text code issues the Credential
+        ApiErrorAssert.assertThat(mistypedException)
+                .hasStatus(400)
+                .hasError("invalid_tx_code");
+        assertThat(issuerManager.getCredentialOfferStatusById(
+                credentialOffer.getManagementId(), credentialOffer.getOfferId()).getStatus())
+                .isEqualTo(CredentialStatusType.OFFERED);
+        final WalletBatchEntry validWalletEntry = wallet.createWalletBatchEntry();
+        validWalletEntry.setTransactionCode(credentialOffer.getTxCode());
+        wallet.collectOffer(validWalletEntry, toUri(credentialOffer.getOfferDeeplink()));
+        assertThat(validWalletEntry.getToken().getTokenType())
+                .isEqualTo("DPoP");
+        SdJwtBatchAssert.assertThat(validWalletEntry.getIssuedCredentials())
+                .hasBatchSize(CredentialConfigurationFixtures.BATCH_SIZE)
+                .areUnique();
+        issuerManager.verifyStatus(credentialOffer.getManagementId(), CredentialStatusType.ISSUED);
+    }
+
+    @ParameterizedTest(name = "[{index}] input_mode={0}")
+    @ValueSource(strings = {"alphanumeric", "TEXT"})
+    @XrayTest(
+            key = "EIDOMNI-XXX",
+            summary = "Business Issuer rejects an unsupported transaction-code input mode",
+            description = """
+                    Given a credential offer creation request with an unsupported transaction-code input mode.
+                    When the Business Issuer sends the request to the Issuer Management API.
+                    Then the Credential Issuer rejects the request as unprocessable without returning a credential offer.
+                    Spec: OID4VCI 1.0 §4.1.1.
+                    """)
+    @Tag(ReportingTags.EDGE_CASE)
+    @Tag(ReportingTags.UCI_C1_CREATE_A_GENERIC_CREDENTIAL_OFFER)
+    void credentialOffer_whenTransactionCodeInputModeIsUnsupported_thenOfferIsRejected(
+            final String unsupportedInputMode) {
+        // Given
+        final Map<String, Object> transactionCodeConfig = new LinkedHashMap<>();
+        transactionCodeConfig.put("use_tx_code", true);
+        transactionCodeConfig.put("length", 6);
+        transactionCodeConfig.put("input_mode", unsupportedInputMode);
+        final String requestBody = JsonConverter.toJsonString(Map.of(
+                "metadata_credential_supported_id", List.of(CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT),
+                "credential_subject_data", CredentialOffer.defaultSubjectData(),
+                "credential_metadata", Map.of("deferred", false),
+                "status_lists", List.of(getCurrentStatusList().getStatusRegistryUrl()),
+                "offer_validity_seconds", 86400,
+                "tx_code_config", transactionCodeConfig));
+
+        // When the Business Issuer creates the offer with the unsupported input mode
+        final HttpClientErrorException exception = assertThrows(
+                HttpClientErrorException.class,
+                () -> issuerManager.getCredentialApi().getApiClient().getRestClient()
+                        .post()
+                        .uri(issuerConfig.getIssuerServiceUrl() + "/management/api/credentials")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(requestBody)
+                        .retrieve()
+                        .toEntity(CredentialWithDeeplinkResponse.class));
+
+        // Then
+        ApiErrorAssert.assertThat(exception)
+                .hasStatus(422)
+                .hasErrorDescription("Unprocessable Content")
+                .containsDetail("transactionCodeConfig.inputMode");
     }
 
     @Test

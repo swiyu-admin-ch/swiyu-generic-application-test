@@ -72,7 +72,8 @@ final class IssuerManagementConsumerPactSupport {
                 .object("tx_code_config", txCode -> txCode
                         .booleanValue("use_tx_code", true)
                         .nullValue("description")
-                        .numberValue("length", 6))).build();
+                        .numberValue("length", 6)
+                        .stringValue("input_mode", "numeric"))).build();
     }
 
     static DslPart credentialCreationResponseBody() {
