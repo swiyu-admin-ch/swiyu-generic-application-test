@@ -344,6 +344,8 @@ EOF
         cat >> "$override" <<EOF
   mockserver:
     image: $mock_image
+    ports:
+      - "127.0.0.1::1080"
     environment:
       MOCKSERVER_INITIALIZATION_JSON_PATH: /config/init.json
     volumes:
@@ -442,16 +444,20 @@ case "$component" in
         wait_for_readiness verifier-service verifier_postgres
         verifier_url=$base_url
         issuer_did=$(jq -er '.services["swiyu-issuer-service"].environment.ISSUER_ID' "$work_dir/issuer.json")
+        issuer_key_id=$(jq -er '.services["swiyu-issuer-service"].environment.DID_SDJWT_VERIFICATION_METHOD' "$work_dir/issuer.json")
 
         phase=wallet-flow
         printf '[Sample flow] Starting the OID4VCI issuance and OID4VP presentation\n'
-        flow_options=(-Dsample.live=false)
+        flow_options=(-Dsample.live="$live" -Dsample.issuer.key.id="$issuer_key_id")
         if "$live"; then
-            flow_options=(-Dsample.live=true -Dsample.status-list-state="$live_state_dir/status-list.id")
+            flow_options+=(-Dsample.status-list-state="$live_state_dir/status-list.id" \
+                -Dsample.verifier.did="$VERIFIER_DID" -Dsample.verifier.key.id="$DID_VERIFICATION_METHOD")
+        else
+            registry_address=$("${compose[@]}" port mockserver 1080)
+            flow_options+=(-Dsample.registry.url="http://$registry_address")
         fi
         if "$trusted"; then
-            flow_options+=(-Dsample.trusted=true -Dsample.verifier.did="$VERIFIER_DID" \
-                -Dsample.issuer.key.id="$DID_SDJWT_VERIFICATION_METHOD" -Dsample.verifier.key.id="$DID_VERIFICATION_METHOD")
+            flow_options+=(-Dsample.trusted=true)
         fi
         (
             cd -- "$repo_root"

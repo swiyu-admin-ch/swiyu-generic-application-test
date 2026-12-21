@@ -7,9 +7,7 @@ import ch.admin.bj.swiyu.gen.issuer.model.UpdateCredentialStatusRequestType;
 import ch.admin.bj.swiyu.gen.issuer.model.WebhookCallback;
 import ch.admin.bj.swiyu.swiyu_test_wallet.BaseTest;
 import ch.admin.bj.swiyu.swiyu_test_wallet.CompleteEnvironmentTestConfiguration;
-import ch.admin.bj.swiyu.swiyu_test_wallet.config.ImageTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.*;
-import ch.admin.bj.swiyu.swiyu_test_wallet.junit.DisableIfImageTag;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.api_error.ApiErrorAssert;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.credential_offer_status_type.CredentialOfferStatusType;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.credential_response.CredentialResponse;
@@ -22,6 +20,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -40,6 +39,7 @@ import java.util.stream.Stream;
 import static ch.admin.bj.swiyu.swiyu_test_wallet.util.PathSupport.toUri;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 @SpringBootTest
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -108,10 +108,6 @@ class DeferredFlowTest extends BaseTest {
     @Tag(ReportingTags.UCI_C1_CREATE_A_GENERIC_CREDENTIAL_OFFER)
     @Tag(ReportingTags.UCI_I1_ISSUING_VERIFIABLE_CREDENTIALS)
     @Tag(ReportingTags.UCI_I1B_CREATE_DEFERRED_VERIFIABLE_CREDENTIALS)
-    @DisableIfImageTag(
-            issuer = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-            reason = "The images don't accept null claims on creation yet."
-    )
     void givenClaimSets_whenCreatingDeferredCredentialOffer_thenValidClaimsSucceedAndInvalidAreRejected(final Map<String, Object> claims, final boolean accepted, final String supportedMetadataId) {
         // Given
         Map<String, Object> subjectClaims = CredentialSubjectFixtures.mandatoryClaimsEmployeeProfile();
@@ -153,7 +149,8 @@ class DeferredFlowTest extends BaseTest {
                 .areUnique();
     }
 
-    @Test
+    @ParameterizedTest(name = "Deferred issuance with {0}")
+    @CsvSource({"Bearer,Bearer", "ES256,DPoP", "Ed25519,DPoP"})
     @XrayTest(
             key = "EIDOMNI-667",
             summary = "Deferred credential issuance respects specification with 202 pending status in V1 API",
@@ -167,12 +164,12 @@ class DeferredFlowTest extends BaseTest {
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCI_I1_ISSUING_VERIFIABLE_CREDENTIALS)
     @Tag(ReportingTags.UCI_I1B_CREATE_DEFERRED_VERIFIABLE_CREDENTIALS)
-    @DisableIfImageTag(
-            issuer = {ImageTags.STABLE, ImageTags.RC},
-            reason = "The images have not the fix yet (The transaction_id MUST remain the same.)."
-    )
-    void deferredCredentialRequestV1_whenCredentialNotReady_remainsDeferred() {
+    void deferredCredentialRequestV1_whenCredentialNotReady_remainsDeferred(String protection, String tokenType) {
+        assumeFalse("Ed25519".equals(protection) && "DPoP".equals(tokenType),
+                "Issuer advertises only ES256 for DPoP and rejects Ed25519 at the token endpoint.");
+
         // Given
+        useTokenProtection(protection);
         final Map<String, Object> subjectClaims = CredentialSubjectFixtures.mandatoryClaimsEmployeeProfile();
         final String supportedMetadataId = CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT;
 
@@ -182,6 +179,8 @@ class DeferredFlowTest extends BaseTest {
                 subjectClaims);
         final WalletBatchEntry batchEntry = wallet.collectTransactionIdFromDeferredOffer(toUri(offer.getOfferDeeplink()));
         // Then
+        assertThat(batchEntry.getToken().getTokenType())
+                .isEqualToIgnoringCase(tokenType);
         assertThat(batchEntry.getTransactionId()).isNotNull();
         CredentialResponseAssert.assertThat(batchEntry.getCredentialResponse()).hasCode(202);
         issuerManager.verifyStatus(offer.getManagementId(), CredentialStatusType.DEFERRED);
@@ -220,8 +219,6 @@ class DeferredFlowTest extends BaseTest {
     @XrayTest(key = "EIDOMNI-1340",
             summary = "Deferred claims cannot be replaced after the first update marks the offer READY",
             description = "Sequential baseline for R39: claims A are accepted, claims B are refused, and every issued credential contains only claims A.")
-    @DisableIfImageTag(issuer = {ImageTags.STABLE, ImageTags.RC},
-            reason = "Requires the deferred lifecycle fixes used by the existing deferred flow tests")
     void deferredData_whenUpdatedAgainAfterReady_thenOriginalClaimsAreIssued() {
         // Given
         final Map<String, Object> claimsA = new HashMap<>(CredentialSubjectFixtures.mandatoryClaimsEmployeeProfile());
@@ -269,8 +266,6 @@ class DeferredFlowTest extends BaseTest {
     @XrayTest(key = "EIDOMNI-1341",
             summary = "Expired deferred offers reject collection and cannot return to READY",
             description = "Sequential baseline for R40: expire only the prepared offer, keep its access token valid, then reject collection and a new READY transition.")
-    @DisableIfImageTag(issuer = {ImageTags.STABLE, ImageTags.RC},
-            reason = "Requires the deferred lifecycle fixes used by the existing deferred flow tests")
     void deferredOffer_whenExpired_thenCollectionAndReadyTransitionAreRejected(final String initialState) throws SQLException {
         // Given
         final var offer = issuerManager.createDeferredCredentialOffer(
@@ -330,10 +325,6 @@ class DeferredFlowTest extends BaseTest {
     @Tag(ReportingTags.UCI_I1B_CREATE_DEFERRED_VERIFIABLE_CREDENTIALS)
     @Tag(ReportingTags.UCI_I1D_CREATE_WEBHOOK_STATUS_CHANGE)
     @Deprecated(forRemoval = true)
-    @DisableIfImageTag(
-            issuer = {ImageTags.STABLE, ImageTags.RC},
-            reason = "This fix is not available yet."
-    )
     void deferredOfferCancelled_shouldRejectWalletCredentialRequest_andRejectReadyTransition() {
         cleanIssuerCallbacks();
 

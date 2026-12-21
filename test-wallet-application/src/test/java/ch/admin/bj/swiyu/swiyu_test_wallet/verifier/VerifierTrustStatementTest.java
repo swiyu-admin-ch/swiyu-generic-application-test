@@ -4,19 +4,18 @@ import app.getxray.xray.junit.customjunitxml.annotations.XrayTest;
 import ch.admin.bj.swiyu.gen.verifier.model.*;
 import ch.admin.bj.swiyu.swiyu_test_wallet.BaseTest;
 import ch.admin.bj.swiyu.swiyu_test_wallet.CompleteEnvironmentTestConfiguration;
-import ch.admin.bj.swiyu.swiyu_test_wallet.config.ImageTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.config.TrustConfig;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.UseVerifiers;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.VerifierVariant;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialConfigurationFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialSubjectFixtures;
-import ch.admin.bj.swiyu.swiyu_test_wallet.junit.DisableIfImageTag;
 import ch.admin.bj.swiyu.swiyu_test_wallet.mock.tp2.Tp2TrustConfigFactory;
 import ch.admin.bj.swiyu.swiyu_test_wallet.mock.tp2.Tp2TrustStatementAlgorithm;
 import ch.admin.bj.swiyu.swiyu_test_wallet.mock.tp2.Tp2TrustStatementRouteSupport;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.util.JwtSupport;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.WalletBatchEntry;
+import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.JdkSignature;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.JWSAlgorithm;
@@ -45,6 +44,7 @@ import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
 
 import static ch.admin.bj.swiyu.swiyu_test_wallet.mock.tp2.Tp2TrustStatementRouteSupport.TP2_PROFILE_VERSION;
+import static ch.admin.bj.swiyu.swiyu_test_wallet.test_support.trust.TrustStatusListAssert.assertResolvedTrustStatus;
 import static ch.admin.bj.swiyu.swiyu_test_wallet.util.PathSupport.toUri;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -92,20 +92,12 @@ class VerifierTrustStatementTest extends BaseTest {
     @Tag(ReportingTags.HAPPY_PATH)
     @Tag(ReportingTags.UCV_O1_REQUEST_VERIFICATION_OBJECT)
     @Tag(ReportingTags.UCV_O1C_EMBED_TRUST_STATEMENTS_IN_VERIFIER_INFO)
-    @EnabledIfSystemProperty(
-            named = "didresolver.version",
-            matches = "2\\.9\\.0",
-            disabledReason = "Requires product images with didresolver 2.9.0; enable with -Ddidresolver.version=2.9.0."
-    )
-    @DisableIfImageTag(
-            verifier = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-            reason = "EIDOMNI-1050 is not available yet"
-    )
     void tenantVerifierRequestObject_whenTrustStatementsUseAllowedAlgorithm_thenAcceptsBothAlgorithms(
             Tp2TrustStatementAlgorithm algorithm) {
         final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes(algorithm);
 
         // Given
+        tp2Routes.isolateStatusList();
         tp2Routes.registerVerifierSuccess(CACHED_TRUST_STATEMENT_LIFETIME);
         final String verifierDid = swiyuDidVariant(verifierConfig.getVerifierDid());
         final ManagementResponse managementResponse = createVerification(verifierDid);
@@ -124,6 +116,8 @@ class VerifierTrustStatementTest extends BaseTest {
                     PROTECTED_VERIFICATION_AUTHORIZATION_TRUST_STATEMENT_TYPE,
                     verifierDid
             );
+            final var identity = firstVerifierInfoEntry(verifierInfo, IDENTITY_TRUST_STATEMENT_TYPE);
+            assertResolvedTrustStatus(mockServerClient, identity, trustConfigFor(algorithm), expectedTrustKeyId(algorithm));
         } finally {
             tp2Routes.restoreDefaults(issuerConfig, verifierConfig, trustConfig, OBJECT_MAPPER);
         }
@@ -141,10 +135,6 @@ class VerifierTrustStatementTest extends BaseTest {
     @Tag(ReportingTags.HAPPY_PATH)
     @Tag(ReportingTags.UCV_O1_REQUEST_VERIFICATION_OBJECT)
     @Tag(ReportingTags.UCV_O1C_EMBED_TRUST_STATEMENTS_IN_VERIFIER_INFO)
-    @DisableIfImageTag(
-            verifier = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-            reason = "The TP 2.0 is not available yet."
-    )
     void tenantVerifierRequestObject_whenTp2Enabled_thenVerifierInfoContainsIdTsAndPvaTs() {
         useCachedVerifier();
         final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes();
@@ -212,10 +202,6 @@ class VerifierTrustStatementTest extends BaseTest {
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCV_O1_REQUEST_VERIFICATION_OBJECT)
     @Tag(ReportingTags.UCV_O1C_EMBED_TRUST_STATEMENTS_IN_VERIFIER_INFO)
-    @DisableIfImageTag(
-            verifier = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-            reason = "The TP 2.0 is not available yet."
-    )
     void tenantVerifierRequestObject_whenVerifierDidChanges_thenTrustStatementCacheIsSubjectScoped() {
         useCachedVerifier();
         final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes();
@@ -273,10 +259,6 @@ class VerifierTrustStatementTest extends BaseTest {
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCV_O1_REQUEST_VERIFICATION_OBJECT)
     @Tag(ReportingTags.UCV_O1C_EMBED_TRUST_STATEMENTS_IN_VERIFIER_INFO)
-    @DisableIfImageTag(
-            verifier = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-            reason = "The TP 2.0 is not available yet."
-    )
     void tenantVerifierRequestObject_whenTrustStatementExpReached_thenRefetchesFromTms() {
         useCachedVerifier();
         final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes();
@@ -340,10 +322,6 @@ class VerifierTrustStatementTest extends BaseTest {
     @Tag(ReportingTags.UCV_O1C_EMBED_TRUST_STATEMENTS_IN_VERIFIER_INFO)
     @Tag(ReportingTags.UCV_O2_SUBMIT_VERIFICATION_PRESENTATION)
     @Tag(ReportingTags.UCV_O2A_VERIFY_PRESENTATION_SUBMISSION_AND_SD_JWT_CREDENTIAL)
-    @DisableIfImageTag(
-            verifier = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-            reason = "The TP 2.0 is not available yet."
-    )
     void tenantVerifierSubmission_whenTp2TrustInfoPresent_thenVerificationSucceeds() {
         final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes();
 
@@ -399,15 +377,6 @@ class VerifierTrustStatementTest extends BaseTest {
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCV_O1_REQUEST_VERIFICATION_OBJECT)
     @Tag(ReportingTags.UCV_O1C_EMBED_TRUST_STATEMENTS_IN_VERIFIER_INFO)
-    @EnabledIfSystemProperty(
-            named = "didresolver.version",
-            matches = "2\\.9\\.0",
-            disabledReason = "Requires product images with didresolver 2.9.0; enable with -Ddidresolver.version=2.9.0."
-    )
-    @DisableIfImageTag(
-            verifier = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-            reason = "The TP 2.0 is not available yet."
-    )
     void tenantVerifierRequestObject_whenIdentityTrustStatementSignatureInvalid_thenIdTsIsSkipped(
             Tp2TrustStatementAlgorithm algorithm) {
         useCachedVerifier();
@@ -451,10 +420,6 @@ class VerifierTrustStatementTest extends BaseTest {
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCV_O1_REQUEST_VERIFICATION_OBJECT)
     @Tag(ReportingTags.UCV_O1C_EMBED_TRUST_STATEMENTS_IN_VERIFIER_INFO)
-    @DisableIfImageTag(
-            verifier = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-            reason = "The TP 2.0 is not available yet."
-    )
     void tenantVerifierRequestObject_whenTmsTransientOutage_thenRetriesAndCachesRecovery() {
         useCachedVerifier();
         final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes();
@@ -521,7 +486,8 @@ class VerifierTrustStatementTest extends BaseTest {
         }
     }
 
-    @Test
+    @ParameterizedTest(name = "vqPS signed with {0}")
+    @EnumSource(value = Tp2TrustStatementAlgorithm.class, names = {"ES256", "ED25519"})
     @XrayTest(
             key = "EIDOMNI-1098",
             summary = "Verifier registers and embeds vqPS on the fly",
@@ -535,16 +501,14 @@ class VerifierTrustStatementTest extends BaseTest {
     @Tag(ReportingTags.UCV_M1C_REGISTER_VQPS_ON_THE_FLY)
     @Tag(ReportingTags.UCV_O1_REQUEST_VERIFICATION_OBJECT)
     @Tag(ReportingTags.UCV_O1C_EMBED_TRUST_STATEMENTS_IN_VERIFIER_INFO)
-    @DisableIfImageTag(
-            verifier = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-            reason = "The TP 2.0 is not available yet"
-    )
-    void tenantVerifierManagement_whenVerificationPurposeProvided_thenRegistersAndEmbedsOnTheFlyVqPs() {
-        final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes();
+    void tenantVerifierManagement_whenVerificationPurposeProvided_thenRegistersAndEmbedsOnTheFlyVqPs(
+            final Tp2TrustStatementAlgorithm algorithm) {
+        final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes(algorithm);
 
         // Given
-        tp2Routes.registerVerifierSuccess(CACHED_TRUST_STATEMENT_LIFETIME);
-        final String verifierDid = verifierConfig.getVerifierDid();
+        final var identity = verificationPurposeIdentity(algorithm);
+        final String verifierDid = identity.map(ConfigurationOverrideDto::getVerifierDid)
+                .orElse(verifierConfig.getVerifierDid());
         final String scope = "ch.swiyu.tp2.university.presentation." + UUID.randomUUID();
         final VerificationPurpose purpose = verificationPurpose(
                 scope,
@@ -554,6 +518,10 @@ class VerifierTrustStatementTest extends BaseTest {
         final int submissionsBefore = tp2Routes.verificationQueryPublicStatementSubmissions();
 
         try {
+            // The submission POST and the statement GETs must use the same Trust Registry signing identity.
+            mockServices.registerTp2Routes(mockServerClient, issuerConfig, verifierConfig, trustConfigFor(algorithm));
+            tp2Routes.registerVerifierSuccess(CACHED_TRUST_STATEMENT_LIFETIME);
+
             // When
             final var verificationRequest = verifierManager
                     .verificationRequest()
@@ -561,6 +529,7 @@ class VerifierTrustStatementTest extends BaseTest {
                     .acceptedIssuerDid(issuerConfig.getIssuerDid())
                     .verificationPurpose(purpose)
                     .jwtSecure();
+            identity.ifPresent(verificationRequest::configurationOverride);
             final JsonNode expectedDcqlQuery = OBJECT_MAPPER.rebuild()
                     .changeDefaultPropertyInclusion(
                             inclusion -> inclusion.withValueInclusion(JsonInclude.Include.NON_NULL)
@@ -576,7 +545,7 @@ class VerifierTrustStatementTest extends BaseTest {
             final JsonNode vqPsPayload = statementPayload(vqPs);
 
             // Then
-            assertVerifierInfoEntries(verifierInfo);
+            assertVerifierInfoEntries(verifierInfo, algorithm);
             assertThat(tp2Routes.verificationQueryPublicStatementSubmissions()).isEqualTo(submissionsBefore + 1);
             assertThat(requestObjectPayload.path("scope").asText()).isEqualTo(scope);
             assertThat(requestObjectPayload.has("dcql_query")).isFalse();
@@ -596,7 +565,7 @@ class VerifierTrustStatementTest extends BaseTest {
                     expectedDcqlQuery
             );
         } finally {
-            tp2Routes.restoreDefaults(issuerConfig, verifierConfig, trustConfig, OBJECT_MAPPER);
+            mockServices.registerTp2Routes(mockServerClient, issuerConfig, verifierConfig, trustConfig);
         }
     }
 
@@ -618,10 +587,6 @@ class VerifierTrustStatementTest extends BaseTest {
     @Tag(ReportingTags.UCV_O1C_EMBED_TRUST_STATEMENTS_IN_VERIFIER_INFO)
     @Tag(ReportingTags.UCV_O2_SUBMIT_VERIFICATION_PRESENTATION)
     @Tag(ReportingTags.UCV_O2A_VERIFY_PRESENTATION_SUBMISSION_AND_SD_JWT_CREDENTIAL)
-    @DisableIfImageTag(
-            verifier = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-            reason = "Requires TP2 vqPS registration and the EIDOMNI-1338 fix."
-    )
     void tenantVerifierManagement_whenDidOverridden_thenVqPsUsesOverride(VerifierVariant variant) {
         useVerifier(verifier(variant));
         final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes();
@@ -701,10 +666,6 @@ class VerifierTrustStatementTest extends BaseTest {
     @Tag(ReportingTags.UCV_O1C_EMBED_TRUST_STATEMENTS_IN_VERIFIER_INFO)
     @Tag(ReportingTags.UCV_O2_SUBMIT_VERIFICATION_PRESENTATION)
     @Tag(ReportingTags.UCV_O2A_VERIFY_PRESENTATION_SUBMISSION_AND_SD_JWT_CREDENTIAL)
-    @DisableIfImageTag(
-            verifier = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-            reason = "Requires TP2 vqPS registration and the EIDOMNI-1338 fix."
-    )
     void tenantVerifierManagement_whenSamePurposeUsedAcrossDids_thenVqPsCacheIsIsolated() {
         final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes();
 
@@ -767,6 +728,14 @@ class VerifierTrustStatementTest extends BaseTest {
         } finally {
             tp2Routes.restoreDefaults(issuerConfig, verifierConfig, trustConfig, OBJECT_MAPPER);
         }
+    }
+
+    // Preserve the default tenant scenario and isolate the other registry key from its statement cache.
+    private Optional<ConfigurationOverrideDto> verificationPurposeIdentity(final Tp2TrustStatementAlgorithm algorithm) {
+        if (algorithm == Tp2TrustStatementAlgorithm.ES256) {
+            return Optional.empty();
+        }
+        return Optional.of(new ConfigurationOverrideDto().verifierDid(swiyuDidVariant(verifierConfig.getVerifierDid())));
     }
 
     private Tp2TrustStatementRouteSupport tp2Routes() {
@@ -864,10 +833,10 @@ class VerifierTrustStatementTest extends BaseTest {
             final String statement = entry.path("data").asText();
             assertThat(statement).isNotBlank();
             assertThat(statement.split("\\.").length).isEqualTo(3);
-            assertThat(JwtSupport.parse(statement).getHeader().getAlgorithm())
-                    .isEqualTo(expectedJwsAlgorithm(algorithm));
-            assertThat(JwtSupport.parse(statement).getHeader().getKeyID())
-                    .isEqualTo(expectedTrustKeyId(algorithm));
+            final var jwt = JwtSupport.parse(statement);
+            assertThat(jwt.getHeader().getAlgorithm()).isEqualTo(expectedJwsAlgorithm(algorithm));
+            assertThat(jwt.getHeader().getKeyID()).isEqualTo(expectedTrustKeyId(algorithm));
+            assertThat(JdkSignature.verifies(jwt, trustConfigFor(algorithm).assertionPublicKey())).isTrue();
             assertThat(statementProfileVersion(statement)).isEqualTo(TP2_PROFILE_VERSION);
             final String jti = statementPayload(statement).path("jti").asText();
             assertThat(jti).isNotBlank();

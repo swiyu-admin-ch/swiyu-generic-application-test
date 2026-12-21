@@ -30,6 +30,7 @@ import java.security.KeyPairGenerator;
 import java.security.NoSuchAlgorithmException;
 import java.security.spec.ECGenParameterSpec;
 import java.text.ParseException;
+import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -121,9 +122,7 @@ class Tp2TrustRegistryMockSupportTest {
     )
     void trustStatement_whenResignedWithUntrustedKey_thenTrustedKeyRejectsSignature(
             Tp2TrustStatementAlgorithm algorithm) throws ParseException, JOSEException {
-        TrustConfig algorithmTrustConfig = algorithm == Tp2TrustStatementAlgorithm.ES256
-                ? buildTrustConfig()
-                : buildAgileTrustConfig();
+        TrustConfig algorithmTrustConfig = trustConfigFor(algorithm);
         Tp2TrustRegistryStatementFactory algorithmFactory = new Tp2TrustRegistryStatementFactory(
                 issuerConfig,
                 null,
@@ -335,10 +334,14 @@ class Tp2TrustRegistryMockSupportTest {
         )).isTrue();
     }
 
-    @Test
-    void trustListEndpoints_whenBuilt_thenReturnSerializedTrustListStatements() throws ParseException {
-        SignedJWT protectedIssuanceTrustList = SignedJWT.parse(statementFactory.buildProtectedIssuanceTrustList());
-        SignedJWT nonComplianceTrustList = SignedJWT.parse(statementFactory.buildNonComplianceTrustList());
+    @ParameterizedTest
+    @EnumSource(value = Tp2TrustStatementAlgorithm.class, names = {"ES256", "ED25519"})
+    void trustListEndpoints_whenBuilt_thenReturnSerializedTrustListStatements(
+            Tp2TrustStatementAlgorithm algorithm) throws ParseException, JOSEException {
+        final var config = trustConfigFor(algorithm);
+        final var factory = new Tp2TrustRegistryStatementFactory(issuerConfig, null, config, algorithm);
+        SignedJWT protectedIssuanceTrustList = SignedJWT.parse(factory.buildProtectedIssuanceTrustList());
+        SignedJWT nonComplianceTrustList = SignedJWT.parse(factory.buildNonComplianceTrustList());
 
         assertThat(protectedIssuanceTrustList.getHeader().getType().toString())
                 .isEqualTo("swiyu-protected-issuance-trust-list-statement+jwt");
@@ -348,8 +351,33 @@ class Tp2TrustRegistryMockSupportTest {
 
         assertThat(nonComplianceTrustList.getHeader().getType().toString())
                 .isEqualTo("swiyu-non-compliance-trust-list-statement+jwt");
+        assertThat(nonComplianceTrustList.getJWTClaimsSet().getJWTID())
+                .satisfies(this::assertUuidV4);
+        assertThat(nonComplianceTrustList.verify(verifierFor(algorithm, config)))
+                .isTrue();
         assertThat(nonComplianceTrustList.getJWTClaimsSet().getClaim("non_compliant_actors")).isInstanceOf(List.class);
         assertThat(nonComplianceTrustList.getJWTClaimsSet().getSubject()).isNull();
+    }
+
+    @Test
+    void trustListStatements_whenCustomValuesProvided_thenContainOnlyThoseValues() throws ParseException {
+        final String otherVct = "urn:example:other:vct";
+        SignedJWT protectedIssuanceTrustList = SignedJWT.parse(
+                statementFactory.buildProtectedIssuanceTrustList(Duration.ofMinutes(4), List.of(otherVct))
+        );
+        SignedJWT nonComplianceTrustList = SignedJWT.parse(
+                statementFactory.buildNonComplianceTrustList(Duration.ofMinutes(4), List.of(ISSUER_DID))
+        );
+
+        assertThat(protectedIssuanceTrustList.getJWTClaimsSet().getClaim("vct_values"))
+                .isEqualTo(List.of(otherVct));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> actors = (List<Map<String, Object>>) nonComplianceTrustList
+                .getJWTClaimsSet()
+                .getClaim("non_compliant_actors");
+        assertThat(actors)
+                .extracting(actor -> actor.get("actor"))
+                .containsExactly(ISSUER_DID);
     }
 
     @Test
@@ -358,9 +386,10 @@ class Tp2TrustRegistryMockSupportTest {
 
         assertThat(statusList.getHeader().getType().toString()).isEqualTo("statuslist+jwt");
         assertThat(statusList.getHeader().getKeyID()).isEqualTo(trustConfig.getTrustAssertKeyId());
-        assertThat(statusList.getHeader().getCustomParam("profile_version")).isNull();
+        assertThat(statusList.getHeader().getCustomParam("profile_version")).isEqualTo("swiss-profile-vc:1.0.0");
         assertThat(statusList.getJWTClaimsSet().getIssuer()).isEqualTo(trustConfig.getTrustDid());
-        assertThat(statusList.getJWTClaimsSet().getJSONObjectClaim("status_list")).containsKeys("bits", "lst");
+        assertThat(statusList.getJWTClaimsSet().getJSONObjectClaim("status_list"))
+                .containsKeys("bits", "lst").containsEntry("bits", 2L);
     }
 
     @Test
@@ -384,6 +413,8 @@ class Tp2TrustRegistryMockSupportTest {
     }
 
     private void assertUuidV4(String value) {
+        assertThat(value)
+                .isNotNull();
         assertThat(java.util.UUID.fromString(value).version()).isEqualTo(4);
     }
 
@@ -404,6 +435,10 @@ class Tp2TrustRegistryMockSupportTest {
                         )))
                 ))
         ));
+    }
+
+    private TrustConfig trustConfigFor(Tp2TrustStatementAlgorithm algorithm) {
+        return algorithm == Tp2TrustStatementAlgorithm.ES256 ? trustConfig : buildAgileTrustConfig();
     }
 
     private static TrustConfig buildTrustConfig() {

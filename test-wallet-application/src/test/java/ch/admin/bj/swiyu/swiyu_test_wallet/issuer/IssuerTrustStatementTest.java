@@ -4,18 +4,17 @@ import app.getxray.xray.junit.customjunitxml.annotations.XrayTest;
 import ch.admin.bj.swiyu.gen.issuer.model.*;
 import ch.admin.bj.swiyu.swiyu_test_wallet.BaseTest;
 import ch.admin.bj.swiyu.swiyu_test_wallet.CompleteEnvironmentTestConfiguration;
-import ch.admin.bj.swiyu.swiyu_test_wallet.config.ImageTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.config.TrustConfig;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.IssuerVariant;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.UseIssuers;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialConfigurationFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialSubjectFixtures;
-import ch.admin.bj.swiyu.swiyu_test_wallet.junit.DisableIfImageTag;
 import ch.admin.bj.swiyu.swiyu_test_wallet.mock.tp2.Tp2TrustConfigFactory;
 import ch.admin.bj.swiyu.swiyu_test_wallet.mock.tp2.Tp2TrustStatementAlgorithm;
 import ch.admin.bj.swiyu.swiyu_test_wallet.mock.tp2.Tp2TrustStatementRouteSupport;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.WalletBatchEntry;
+import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.JdkSignature;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import org.junit.jupiter.api.Tag;
@@ -36,6 +35,7 @@ import java.text.ParseException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -45,6 +45,7 @@ import static ch.admin.bj.swiyu.swiyu_test_wallet.mock.tp2.Tp2TrustStatementRout
 import static ch.admin.bj.swiyu.swiyu_test_wallet.mock.tp2.Tp2TrustStatementRouteSupport.IssuerTrustStatementTarget.PROTECTED_ISSUANCE_AUTHORIZATION;
 import static ch.admin.bj.swiyu.swiyu_test_wallet.mock.tp2.Tp2TrustStatementRouteSupport.PROTECTED_VCT;
 import static ch.admin.bj.swiyu.swiyu_test_wallet.mock.tp2.Tp2TrustStatementRouteSupport.TP2_PROFILE_VERSION;
+import static ch.admin.bj.swiyu.swiyu_test_wallet.test_support.trust.TrustStatusListAssert.assertResolvedTrustStatus;
 import static ch.admin.bj.swiyu.swiyu_test_wallet.util.PathSupport.toUri;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -91,17 +92,12 @@ class IssuerTrustStatementTest extends BaseTest {
                     """)
     @Tag(ReportingTags.HAPPY_PATH)
     @Tag(ReportingTags.UCI_W1_EXPOSE_OPENID_WELL_KNOWN_ENDPOINTS)
-    @EnabledIfSystemProperty(
-            named = "didresolver.version",
-            matches = "2\\.9\\.0",
-            disabledReason = "Requires product images with didresolver 2.9.0; enable with -Ddidresolver.version=2.9.0."
-    )
-    @DisableIfImageTag(issuer = {ImageTags.STABLE}, reason = "EIDOMNI-1050 is not available yet")
     void tenantIssuerMetadata_whenTrustStatementsUseAllowedAlgorithm_thenAcceptsBothAlgorithms(
             Tp2TrustStatementAlgorithm algorithm) {
         final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes(algorithm);
 
         // Given
+        tp2Routes.isolateStatusList();
         tp2Routes.registerIssuerSuccess(CACHED_TRUST_STATEMENT_LIFETIME);
 
         try {
@@ -124,6 +120,8 @@ class IssuerTrustStatementTest extends BaseTest {
                     PROTECTED_VCT,
                     algorithm
             );
+            assertResolvedTrustStatus(mockServerClient, metadata.getCredentialIssuerIdentityTrustStatement(),
+                    trustConfigFor(algorithm), expectedTrustKeyId(algorithm));
         } finally {
             tp2Routes.restoreDefaults(issuerConfig, verifierConfig, trustConfig, OBJECT_MAPPER);
         }
@@ -142,12 +140,6 @@ class IssuerTrustStatementTest extends BaseTest {
                     """)
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCI_W1_EXPOSE_OPENID_WELL_KNOWN_ENDPOINTS)
-    @EnabledIfSystemProperty(
-            named = "didresolver.version",
-            matches = "2\\.9\\.0",
-            disabledReason = "Requires product images with didresolver 2.9.0; enable with -Ddidresolver.version=2.9.0."
-    )
-    @DisableIfImageTag(issuer = {ImageTags.STABLE}, reason = "EIDOMNI-1050 is not available yet")
     void tenantIssuerMetadata_whenTrustStatementSignatureInvalid_thenRejectsForBothAlgorithms(
             Tp2TrustStatementAlgorithm algorithm,
             InvalidSignatureScenario invalidSignatureScenario,
@@ -200,12 +192,6 @@ class IssuerTrustStatementTest extends BaseTest {
                     """)
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCI_W1_EXPOSE_OPENID_WELL_KNOWN_ENDPOINTS)
-    @EnabledIfSystemProperty(
-            named = "didresolver.version",
-            matches = "2\\.9\\.0",
-            disabledReason = "Requires product images with didresolver 2.9.0; enable with -Ddidresolver.version=2.9.0."
-    )
-    @DisableIfImageTag(issuer = {ImageTags.STABLE}, reason = "EIDOMNI-1050 is not available yet")
     void tenantIssuerMetadata_whenTrustStatementAlgorithmAndKeyTypeConflict_thenRejectsWithoutAlgorithmConfusion() {
         final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes(Tp2TrustStatementAlgorithm.ED25519);
 
@@ -242,7 +228,6 @@ class IssuerTrustStatementTest extends BaseTest {
                     """)
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCI_W1_EXPOSE_OPENID_WELL_KNOWN_ENDPOINTS)
-    @DisableIfImageTag(issuer = {ImageTags.STABLE}, reason = "EIDOMNI-1050 is not available yet")
     void tenantIssuerMetadata_whenTrustStatementUsesAlgorithmNone_thenStrictlyRejects() {
         final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes();
 
@@ -282,7 +267,6 @@ class IssuerTrustStatementTest extends BaseTest {
                     """)
     @Tag(ReportingTags.HAPPY_PATH)
     @Tag(ReportingTags.UCI_W1_EXPOSE_OPENID_WELL_KNOWN_ENDPOINTS)
-    @DisableIfImageTag(issuer = {ImageTags.STABLE}, reason = "The TP2.0 is not available yet")
     void tenantIssuerMetadata_whenTrustStatementsCached_thenInjectsStatementsAndReusesCache() {
         final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes();
 
@@ -326,6 +310,104 @@ class IssuerTrustStatementTest extends BaseTest {
 
     @Test
     @XrayTest(
+            key = "EIDOMNI-1808",
+            summary = "Credential Issuer includes the validated idTS in signed metadata without a Status Registry token",
+            description = """
+                    Given a Credential Issuer without a Status Registry token in the database and a valid TP2 idTS
+                    referencing a public status list.
+                    When the Wallet requests the Issuer's signed metadata.
+                    Then the Issuer fetches the public status list without an access token and includes the validated
+                    idTS in the signed metadata.
+                    Spec: Trust Protocol 2.0, Issuer Metadata; Swiss issuance profile 1.0 §12.2.3.
+                    """)
+    @Tag(ReportingTags.EDGE_CASE)
+    @Tag(ReportingTags.UCI_W1_EXPOSE_OPENID_WELL_KNOWN_ENDPOINTS)
+    void tenantIssuerMetadata_whenNoStatusRegistryTokenInDatabase_thenInjectsValidatedIdTs() throws Exception {
+        final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes();
+        final String schema = currentIssuer.imageConfig().getDbSchema();
+        final Map<String, Object> savedStatusRegistryToken = new HashMap<>();
+
+        try {
+            // Given a fresh idTS subject and trust status list so neither trust nor status cache can hide the scenario
+            tp2Routes.isolateStatusList();
+            tp2Routes.registerIssuerSuccess(CACHED_TRUST_STATEMENT_LIFETIME);
+            final ConfigurationOverride issuerOverride = uniqueIssuerOverride();
+            final WalletBatchEntry walletEntry = walletEntryWithOffer(
+                    issuerOverride,
+                    CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT
+            );
+
+            try (var query = connection.prepareStatement("""
+                    SELECT access_token, refresh_token, last_refresh, created_at, last_modified_at
+                    FROM %s.token_set WHERE api_target = 'STATUS_REGISTRY'
+                    """.formatted(schema));
+                 var row = query.executeQuery()) {
+                assertThat(row.next())
+                        .as("the test environment must start with a Status Registry token row to remove")
+                        .isTrue();
+                savedStatusRegistryToken.put("access_token", row.getString("access_token"));
+                savedStatusRegistryToken.put("refresh_token", row.getString("refresh_token"));
+                savedStatusRegistryToken.put("last_refresh", row.getTimestamp("last_refresh"));
+                savedStatusRegistryToken.put("created_at", row.getTimestamp("created_at"));
+                savedStatusRegistryToken.put("last_modified_at", row.getTimestamp("last_modified_at"));
+            }
+
+            try {
+                stmt.executeUpdate(
+                        "DELETE FROM %s.token_set WHERE api_target = 'STATUS_REGISTRY'".formatted(schema));
+                try (var query = connection.prepareStatement("""
+                        SELECT COUNT(*) FROM %s.token_set WHERE api_target = 'STATUS_REGISTRY'
+                        """.formatted(schema));
+                     var row = query.executeQuery()) {
+                    assertThat(row.next()).isTrue();
+                    assertThat(row.getInt(1))
+                            .as("no Status Registry token must remain in the database before the metadata request")
+                            .isZero();
+                }
+
+                // When
+                final IssuerMetadata metadata = wallet.getIssuerWellKnownMetadata(walletEntry);
+
+                // Then
+                final String idTs = metadata.getCredentialIssuerIdentityTrustStatement();
+                assertIdentityTrustStatement(idTs, issuerOverride.getIssuerDid());
+                assertResolvedTrustStatus(mockServerClient, idTs, trustConfig, trustConfig.getTrustAssertKeyId());
+                try (var query = connection.prepareStatement("""
+                        SELECT COUNT(*) FROM %s.token_set WHERE api_target = 'STATUS_REGISTRY'
+                        """.formatted(schema));
+                     var row = query.executeQuery()) {
+                    assertThat(row.next()).isTrue();
+                    assertThat(row.getInt(1))
+                            .as("the Issuer must read the public status list without creating a Status Registry token")
+                            .isZero();
+                }
+            } finally {
+                try (var restore = connection.prepareStatement("""
+                        INSERT INTO %s.token_set
+                            (api_target, access_token, refresh_token, last_refresh, created_at, last_modified_at)
+                        VALUES ('STATUS_REGISTRY', ?, ?, ?, ?, ?)
+                        ON CONFLICT (api_target) DO UPDATE SET
+                            access_token = EXCLUDED.access_token,
+                            refresh_token = EXCLUDED.refresh_token,
+                            last_refresh = EXCLUDED.last_refresh,
+                            created_at = EXCLUDED.created_at,
+                            last_modified_at = EXCLUDED.last_modified_at
+                        """.formatted(schema))) {
+                    restore.setString(1, (String) savedStatusRegistryToken.get("access_token"));
+                    restore.setString(2, (String) savedStatusRegistryToken.get("refresh_token"));
+                    restore.setObject(3, savedStatusRegistryToken.get("last_refresh"));
+                    restore.setObject(4, savedStatusRegistryToken.get("created_at"));
+                    restore.setObject(5, savedStatusRegistryToken.get("last_modified_at"));
+                    restore.executeUpdate();
+                }
+            }
+        } finally {
+            tp2Routes.restoreDefaults(issuerConfig, verifierConfig, trustConfig, OBJECT_MAPPER);
+        }
+    }
+
+    @Test
+    @XrayTest(
             key = "EIDOMNI-972",
             summary = "Issuer metadata refreshes expired TP2 trust statements",
             description = """
@@ -335,7 +417,6 @@ class IssuerTrustStatementTest extends BaseTest {
                     """)
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCI_W1_EXPOSE_OPENID_WELL_KNOWN_ENDPOINTS)
-    @DisableIfImageTag(issuer = {ImageTags.STABLE}, reason = "The TP2.0 is not available yet")
     void tenantIssuerMetadata_whenTrustStatementExpReached_thenRefetchesTrustStatements() {
         final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes();
 
@@ -481,7 +562,6 @@ class IssuerTrustStatementTest extends BaseTest {
                     """)
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCI_W1_EXPOSE_OPENID_WELL_KNOWN_ENDPOINTS)
-    @DisableIfImageTag(issuer = {ImageTags.STABLE}, reason = "The TP2.0 is not available yet")
     void tenantIssuerMetadata_whenIssuerDidChanges_thenTrustStatementCacheIsSubjectScoped() {
         final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes();
 
@@ -704,6 +784,7 @@ class IssuerTrustStatementTest extends BaseTest {
                                             Tp2TrustStatementAlgorithm algorithm) {
         assertThat(statement.getHeader().getAlgorithm().getName()).isEqualTo(expectedJoseAlgorithm(algorithm));
         assertThat(statement.getHeader().getKeyID()).isEqualTo(expectedTrustKeyId(algorithm));
+        assertThat(JdkSignature.verifies(statement, trustConfigFor(algorithm).assertionPublicKey())).isTrue();
         assertThat(statement.getHeader().getType().toString()).isEqualTo(expectedType);
         assertThat(statement.getHeader().getCustomParam("profile_version")).isEqualTo(TP2_PROFILE_VERSION);
     }

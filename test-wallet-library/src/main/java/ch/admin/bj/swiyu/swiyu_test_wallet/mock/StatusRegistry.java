@@ -1,6 +1,5 @@
 package ch.admin.bj.swiyu.swiyu_test_wallet.mock;
 
-import java.time.Instant;
 import ch.admin.bj.swiyu.swiyu_test_wallet.identity.KeyUtil;
 import ch.admin.bj.swiyu.swiyu_test_wallet.issuer.IssuerConfig;
 import com.nimbusds.jose.*;
@@ -18,11 +17,14 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.charset.StandardCharsets;
 import java.text.ParseException;
+import java.time.Instant;
 import java.util.Base64;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -33,10 +35,11 @@ import static org.springframework.http.HttpHeaders.CONTENT_TYPE;
 /**
  * The Status Registry of the Base Registry: creates status list entries, receives the lists the Credential Issuer publishes
  * (PUT), and serves them as Status List Tokens ({@code application/statuslist+jwt}, Token Status List draft 20 §5, Swiss VC
- * profile). The mock signs the served token itself with the key of the issuer the list belongs to.
+ * profile). Tests can request the Issuer's original signed token for a particular list. By default the mock
+ * signs a fresh token with the owner's key to support expiry and signature fault injection.
  *
  * <p>It serves both update endpoints of the Status Registry: v1 (deprecated, no conformity check) and v2 (Swiss profile
- * conformity enforced, see {@link SwissStatusListConformity}). Creating an entry and reading a list exist in v1 only. A
+ * conformity enforced, see {@link SwissStatusListConformity}). Creating and listing entries exist in v1 only. A
  * Credential Issuer uses the v2 update from the image {@code main} on and the v1 one before.
  *
  * <p>It can be told to fail updates or to serve a token with a corrupted signature, for the tests that need a faulty
@@ -45,6 +48,7 @@ import static org.springframework.http.HttpHeaders.CONTENT_TYPE;
 @Slf4j
 final class StatusRegistry {
 
+    private static final String ENTRIES_PATH_V1 = "/api/v1/status/business-entities/{businessId}/status-list-entries/";
     private static final String UPDATE_PATH_V1 =
             "/api/v1/status/business-entities/{businessId}/status-list-entries/{statusListId}";
     private static final String UPDATE_PATH_V2 =
@@ -55,13 +59,24 @@ final class StatusRegistry {
 
     private final RegisteredActors actors;
 
-    /** What a Credential Issuer published for a status list: the {@code bits} and the {@code lst} of its Status List Token. */
-    private record PublishedStatusList(int bits, String compressedStatuses) {
+    private record PublishedStatusList(int bits, String compressedStatuses, String compactJwt) {
     }
 
-    private static final PublishedStatusList EMPTY_LIST = new PublishedStatusList(2, DEFAULT_COMPRESSED_STATUSES);
+    private record StatusListEntry(String businessId, String id, Instant createdAt, Instant updatedAt) {
+        StatusListEntry withUpdatedAt(final Instant time) {
+            return new StatusListEntry(businessId, id, createdAt, time);
+        }
+
+        Map<String, String> toResponse() {
+            return Map.of("id", id, "createdAt", createdAt.toString(), "updatedAt", updatedAt.toString());
+        }
+    }
+
+    private static final PublishedStatusList EMPTY_LIST = new PublishedStatusList(2, DEFAULT_COMPRESSED_STATUSES, null);
 
     private final Map<String, PublishedStatusList> publishedStatusLists = new ConcurrentHashMap<>();
+    private final Map<String, StatusListEntry> statusListEntries = new ConcurrentHashMap<>();
+    private final Set<String> originalTokenLists = ConcurrentHashMap.newKeySet();
     private final Map<String, String> statusListsByIssuerDid = new ConcurrentHashMap<>();
     private final Map<String, String> issuerDidByStatusListId = new ConcurrentHashMap<>();
     private volatile String currentStatusList = "";
@@ -95,6 +110,7 @@ final class StatusRegistry {
     }
 
     void resetFaults() {
+        originalTokenLists.clear();
         disableUpdateError();
         disableCorruptSignature();
         disableExpiredToken();
@@ -126,14 +142,23 @@ final class StatusRegistry {
      * that SWIYU partner id. A creation for an unknown Business Entity leaves the list without an owner.
      */
     void onStatusListCreated(final String businessId, final String statusListId) {
-        actors.issuerByPartnerId(businessId).ifPresent(issuer -> issuerOwns(statusListId, issuer.getIssuerDid()));
+        actors.issuerByPartnerId(businessId).ifPresent(issuer -> {
+            final Instant now = Instant.now();
+            statusListEntries.putIfAbsent(statusListId, new StatusListEntry(businessId, statusListId, now, now));
+            issuerOwns(statusListId, issuer.getIssuerDid());
+        });
     }
 
-    /** The Credential Issuer published a Status List Token for {@code statusListId}: keep its {@code bits} and {@code lst}. */
+    void serveOriginalToken(final String statusListUri) {
+        originalTokenLists.add(extractStatusListIdFromPath(statusListUri));
+    }
+
+    /** Retain the original signed JWT alongside its decoded status list. */
     void onStatusListPublished(final String statusListId, final String statusListTokenJwt) {
         final PublishedStatusList published = parsePublished(statusListTokenJwt);
         if (published != null && statusListId != null) {
             publishedStatusLists.put(statusListId, published);
+            statusListEntries.computeIfPresent(statusListId, (id, entry) -> entry.withUpdatedAt(Instant.now()));
         }
     }
 
@@ -146,7 +171,11 @@ final class StatusRegistry {
         if (issuerDid == null) {
             return Optional.empty();
         }
-        return actors.issuer(issuerDid).map(issuer -> signedStatusListToken(statusListId, issuer));
+        return actors.issuer(issuerDid)
+                .map(issuer -> originalTokenLists.contains(statusListId)
+                        ? publishedStatusLists.getOrDefault(statusListId, EMPTY_LIST).compactJwt()
+                        : signedStatusListToken(statusListId, issuer))
+                .map(token -> corruptStatusListSignature ? corruptJwtSignature(token) : token);
     }
 
     void setCurrent(final String issuerDid, final String statusList) {
@@ -196,7 +225,7 @@ final class StatusRegistry {
         mockServerClient.when(
                 request()
                         .withMethod("POST")
-                        .withPath("/api/v1/status/business-entities/{businessId}/status-list-entries/")
+                        .withPath(ENTRIES_PATH_V1)
                         .withPathParameter("businessId", ".*"))
                 .respond(httpRequest -> {
                     log.info("Entered POST expectation for status list creation with path: {}", httpRequest.getPath().getValue());
@@ -209,12 +238,87 @@ final class StatusRegistry {
                             .withHeader(CONTENT_TYPE, "application/json")
                             .withBody(payload);
                 });
+        mockServerClient.when(request().withMethod("GET").withPath(ENTRIES_PATH_V1)
+                .withPathParameter("businessId", ".*"))
+                .respond(this::statusListEntriesResponse);
         mockServerClient.when(request().withMethod("PUT").withPath(UPDATE_PATH_V1)
                 .withPathParameter("businessId", ".*").withPathParameter("statusListId", ".*"))
                 .respond(httpRequest -> updateResponse(httpRequest, false));
         mockServerClient.when(request().withMethod("PUT").withPath(UPDATE_PATH_V2)
                 .withPathParameter("businessId", ".*").withPathParameter("statusListId", ".*"))
                 .respond(httpRequest -> updateResponse(httpRequest, true));
+    }
+
+    /** Business Status API v1: list only the entries belonging to the requested partner. */
+    HttpResponse statusListEntriesResponse(final HttpRequest httpRequest) {
+        final String businessId = businessIdFromPath(httpRequest.getPath().getValue());
+        if (actors.issuerByPartnerId(businessId).isEmpty()) {
+            return response().withStatusCode(HttpStatusCode.FORBIDDEN_403.code());
+        }
+
+        final int page = pageParameter(httpRequest, "page", 0, 0, Integer.MAX_VALUE);
+        final int size = pageParameter(httpRequest, "size", 20, 1, 2000);
+        final Comparator<StatusListEntry> order;
+        try {
+            order = entryOrder(httpRequest.getQueryStringParameters().getValues("sort"));
+        } catch (IllegalArgumentException e) {
+            return response().withStatusCode(HttpStatusCode.BAD_REQUEST_400.code());
+        }
+
+        final List<StatusListEntry> entries = statusListEntries.values().stream()
+                .filter(entry -> businessId.equals(entry.businessId()))
+                .sorted(order)
+                .toList();
+        final int totalPages = Math.ceilDiv(entries.size(), size);
+        final List<Map<String, String>> content = entries.stream()
+                .skip((long) page * size)
+                .limit(size)
+                .map(StatusListEntry::toResponse)
+                .toList();
+        return response()
+                .withStatusCode(HttpStatusCode.OK_200.code())
+                .withHeader(CONTENT_TYPE, "application/json")
+                .withBody(OBJECT_MAPPER.writeValueAsString(Map.of(
+                        "content", content,
+                        "number", page,
+                        "size", size,
+                        "totalElements", entries.size(),
+                        "totalPages", totalPages,
+                        "numberOfElements", content.size(),
+                        "first", page == 0,
+                        "last", page >= totalPages - 1,
+                        "empty", content.isEmpty())));
+    }
+
+    private static int pageParameter(final HttpRequest request, final String name, final int fallback,
+                                     final int minimum, final int maximum) {
+        final int value;
+        try {
+            value = Integer.parseInt(request.getFirstQueryStringParameter(name));
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+        return Math.clamp(value < minimum ? fallback : value, minimum, maximum);
+    }
+
+    private static Comparator<StatusListEntry> entryOrder(final List<String> sortParameters) {
+        final List<String> sorts = sortParameters.isEmpty() ? List.of("updatedAt,desc") : sortParameters;
+        return sorts.stream()
+                .map(StatusRegistry::entryOrder)
+                .reduce(Comparator::thenComparing)
+                .orElseThrow()
+                .thenComparing(StatusListEntry::id);
+    }
+
+    private static Comparator<StatusListEntry> entryOrder(final String sortParameter) {
+        final String[] parts = sortParameter.split(",", 2);
+        final Comparator<StatusListEntry> order = switch (parts[0]) {
+            case "id" -> Comparator.comparing(StatusListEntry::id);
+            case "createdAt" -> Comparator.comparing(StatusListEntry::createdAt);
+            case "updatedAt" -> Comparator.comparing(StatusListEntry::updatedAt);
+            default -> throw new IllegalArgumentException("Unknown status list sort property: " + parts[0]);
+        };
+        return parts.length == 2 && "desc".equalsIgnoreCase(parts[1]) ? order.reversed() : order;
     }
 
     /**
@@ -293,10 +397,7 @@ final class StatusRegistry {
 
             signedJWT.sign(signer);
 
-            final String serializedStatusList = signedJWT.serialize();
-            return corruptStatusListSignature
-                    ? corruptJwtSignature(serializedStatusList)
-                    : serializedStatusList;
+            return signedJWT.serialize();
         } catch (JOSEException e) {
             throw new IllegalStateException("Cannot sign the status list token", e);
         }
@@ -338,12 +439,14 @@ final class StatusRegistry {
                 return null;
             }
 
-            final SignedJWT jwt = SignedJWT.parse(compactJwt(jwtBody));
+            final String compact = compactJwt(jwtBody);
+            final SignedJWT jwt = SignedJWT.parse(compact);
             final Map<String, Object> claims = jwt.getJWTClaimsSet().getClaims();
 
             if (claims.get("status_list") instanceof Map<?, ?> statusListClaim && statusListClaim.get("lst") instanceof String lst) {
                 final Object bits = statusListClaim.get("bits");
-                return new PublishedStatusList(bits == null ? EMPTY_LIST.bits() : Integer.parseInt(bits.toString()), lst);
+                return new PublishedStatusList(bits == null ? EMPTY_LIST.bits() : Integer.parseInt(bits.toString()),
+                        lst, compact);
             }
         } catch (ParseException | NumberFormatException e) {
             return null;

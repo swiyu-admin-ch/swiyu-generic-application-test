@@ -10,12 +10,10 @@ import ch.admin.bj.swiyu.gen.verifier.model.RequestObject;
 import ch.admin.bj.swiyu.gen.verifier.model.VerificationStatus;
 import ch.admin.bj.swiyu.swiyu_test_wallet.BaseTest;
 import ch.admin.bj.swiyu.swiyu_test_wallet.CompleteEnvironmentTestConfiguration;
-import ch.admin.bj.swiyu.swiyu_test_wallet.config.ImageTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.UseVerifiers;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.VerifierVariant;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialConfigurationFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialSubjectFixtures;
-import ch.admin.bj.swiyu.swiyu_test_wallet.junit.DisableIfImageTag;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.api_error.ApiErrorAssert;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.sdjwt.SdJwtBatchAssert;
@@ -78,10 +76,6 @@ class RevocationFlowTest extends BaseTest {
     @Tag(ReportingTags.UCV_O2_SUBMIT_VERIFICATION_PRESENTATION)
     @Tag(ReportingTags.UCV_O2A_VERIFY_PRESENTATION_SUBMISSION_AND_SD_JWT_CREDENTIAL)
     @Tag(ReportingTags.UCV_O2C_CHECK_VC_STATUS_IN_REGISTRY)
-    @DisableIfImageTag(
-            verifier = {ImageTags.STAGING},
-            reason = "EIDOMNI-1090 is not available in staging: revoked credentials return HTTP 400 instead of credential evaluations"
-    )
     void revokedCredential_whenVerified_thenVerificationFailsWithInvalidEvaluation() {
         // Given
         final UpdateCredentialStatusRequestType updateStatus = UpdateCredentialStatusRequestType.REVOKED;
@@ -143,11 +137,6 @@ class RevocationFlowTest extends BaseTest {
     @Tag(ReportingTags.UCV_O2_SUBMIT_VERIFICATION_PRESENTATION)
     @Tag(ReportingTags.UCV_O2A_VERIFY_PRESENTATION_SUBMISSION_AND_SD_JWT_CREDENTIAL)
     @Tag(ReportingTags.UCV_O2C_CHECK_VC_STATUS_IN_REGISTRY)
-    @DisableIfImageTag(
-            issuer = {ImageTags.STABLE},
-            verifier = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-            reason = "Feature not available yet on stable"
-    )
     void suspendedCredential_whenSuspended_thenEvaluationFails_whenRevalidated_thenEvaluationSucceeds() {
         // Given
         final UpdateCredentialStatusRequestType updateStatus = UpdateCredentialStatusRequestType.SUSPENDED;
@@ -319,10 +308,6 @@ class RevocationFlowTest extends BaseTest {
     @Tag(ReportingTags.UCI_I1D_CREATE_WEBHOOK_STATUS_CHANGE)
     @Tag(ReportingTags.UCV_O2_SUBMIT_VERIFICATION_PRESENTATION)
     @Tag(ReportingTags.UCV_O2A_VERIFY_PRESENTATION_SUBMISSION_AND_SD_JWT_CREDENTIAL)
-    @DisableIfImageTag(
-            verifier = {ImageTags.STABLE, ImageTags.RC},
-            reason = "This fix is not available on other image tags"
-    )
     void errorEventCallback_whenRevokeStatusListFailed_thenVCRemainsValidAndErrorCallbackSent() {
         // Given
         cleanIssuerCallbacks();

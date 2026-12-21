@@ -14,7 +14,6 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.UseWallet;
 import com.nimbusds.jose.crypto.ECDSAVerifier;
 import com.nimbusds.jwt.SignedJWT;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
@@ -58,8 +57,6 @@ class TenantMetadataLifecycleTest extends BaseTest {
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCI_M1_PROVIDE_METADATA_RELATED_TO_VCS)
     @Tag(ReportingTags.UCI_W1_EXPOSE_OPENID_WELL_KNOWN_ENDPOINTS)
-    @EnabledIfSystemProperty(named = "tenantMetadataRetirement", matches = "true",
-            disabledReason = "EIDOMNI-1651 requires an issuer image that retires revoked tenants")
     void signedMetadata_whenIssuedCredentialIsRevoked_thenBothTenantDocumentsReturnGone() {
         // Given
         final var offer = issuerManager.createCredentialOffer(CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT);
@@ -91,12 +88,14 @@ class TenantMetadataLifecycleTest extends BaseTest {
         issuerManager.verifyStatus(offer.getManagementId(), CredentialStatusType.REVOKED);
     }
 
-    @ParameterizedTest(name = "transition={0}, offer={1}")
+    // EIDOMNI-1651 supersedes the original Xray expectation for revoked families.
+    // The offer stays ISSUED, but its tenant must stop serving signed metadata.
+    @ParameterizedTest(name = "transition={0}, offer={1}, metadata retired={2}")
     @CsvSource(textBlock = """
             EXPIRED,   EXPIRED,   true
             CANCELLED, CANCELLED, true
             ISSUED,    ISSUED,    false
-            REVOKED,   ISSUED,    false
+            REVOKED,   ISSUED,    true
             """)
     @XrayTest(key = "EIDOMNI-1557",
             summary = "Credential Issuer retires expired or cancelled tenant metadata and preserves issued metadata",
@@ -110,7 +109,6 @@ class TenantMetadataLifecycleTest extends BaseTest {
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCI_M1_PROVIDE_METADATA_RELATED_TO_VCS)
     @Tag(ReportingTags.UCI_W1_EXPOSE_OPENID_WELL_KNOWN_ENDPOINTS)
-    @Disabled("Historical EIDOMNI-1323 policy. EIDOMNI-1651 now retires revoked tenants.")
     void signedMetadata_whenOfferBecomesTerminal_thenRetirementPolicyPreservesTheFamily(
             final String lifecycle, final String expectedOfferStatus, final boolean retired) throws Exception {
         // Given: the same tenant and signing key work before the terminal transition.

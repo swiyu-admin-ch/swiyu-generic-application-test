@@ -4,6 +4,7 @@ import ch.admin.bj.swiyu.gen.issuer.model.StatusList;
 import ch.admin.bj.swiyu.gen.issuer.model.WebhookCallback;
 import ch.admin.bj.swiyu.swiyu_test_wallet.config.*;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.*;
+import ch.admin.bj.swiyu.swiyu_test_wallet.flows.PublishedDidKeys;
 import ch.admin.bj.swiyu.swiyu_test_wallet.issuer.BusinessIssuer;
 import ch.admin.bj.swiyu.swiyu_test_wallet.issuer.IssuanceService;
 import ch.admin.bj.swiyu.swiyu_test_wallet.issuer.IssuerConfig;
@@ -13,6 +14,7 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.verifier.BusinessVerifier;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.UseWallet;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.Wallet;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.WalletProfile;
+import com.nimbusds.jose.JWSAlgorithm;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.*;
@@ -222,6 +224,7 @@ public class BaseTest {
         final IssuerHandle primaryIssuer = issuer(selection.primaryIssuer());
         final VerifierHandle primaryVerifier = verifier(selection.primaryVerifier());
         wallet = new Wallet(restClient, primaryIssuer.serviceLocation(), primaryVerifier.serviceLocation());
+        wallet.setVerifierSignerResolver(new PublishedDidKeys(restClient, mockServerContainer)::verifierSigner);
         wallet.setTrustConfig(trustConfig);
         wallet.setProfile(WalletProfile.declaredBy(getClass()));
         useComponents(primaryIssuer, primaryVerifier);
@@ -232,6 +235,14 @@ public class BaseTest {
                 dbTestContainer.getPassword()
         );
         stmt = connection.createStatement();
+    }
+
+    protected void useTokenProtection(String protection) {
+        if ("Bearer".equals(protection)) {
+            wallet.setUseDPoP(false);
+        } else {
+            wallet.useDpopAlgorithm(JWSAlgorithm.parse(protection));
+        }
     }
 
     protected IssuerHandle issuer(final IssuerVariant variant) {
@@ -320,6 +331,8 @@ public class BaseTest {
     /** A wallet talking to the current Credential Issuer and Verifier, with the profile the test class declares. */
     protected Wallet newWallet() {
         final Wallet fresh = new Wallet(restClient, currentIssuer.serviceLocation(), currentVerifier.serviceLocation());
+        fresh.useIssuer(currentIssuer);
+        fresh.setVerifierSignerResolver(new PublishedDidKeys(restClient, mockServerContainer)::verifierSigner);
         fresh.setTrustConfig(trustConfig);
         fresh.setProfile(WalletProfile.declaredBy(getClass()));
         return fresh;

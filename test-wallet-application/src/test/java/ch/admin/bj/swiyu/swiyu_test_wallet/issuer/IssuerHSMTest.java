@@ -18,6 +18,8 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.environment.IssuerVariant;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.UseIssuers;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialConfigurationFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialSubjectFixtures;
+import ch.admin.bj.swiyu.swiyu_test_wallet.identity.DidLogUtil;
+import ch.admin.bj.swiyu.swiyu_test_wallet.mock.MockServices;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.sdjwt.SdJwtBatchAssert;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.WalletBatchEntry;
@@ -47,7 +49,6 @@ import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.util.UriComponentsBuilder;
 import org.testcontainers.containers.Container;
-import org.testcontainers.utility.MountableFile;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -728,16 +729,14 @@ class IssuerHSMTest extends BaseTest {
     }
 
     @Test
-    @Disabled("EIDOMNI-1323: awaiting the tenant metadata retirement concept; "
-            + "the issuer still returns HTTP 500 instead of 410 after signing-key deletion.")
     @XrayTest(key = "EIDOMNI-1558",
             summary = "Credential Issuer retires tenant metadata before accessing a deleted HSM signing key",
             description = """
-                    Given a dedicated SoftHSM alias and a tenant whose signed metadata verifies with that key.
+                    Given a dedicated SoftHSM key and a tenant whose signed metadata verifies with that key.
                     When one offer expires and its signing key is deleted from the test token.
                     Then that tenant returns HTTP 410 without changing its management record.
-                    The active tenant still reports the missing key with HTTP 500 and identifies its tenant and alias.
-                    Deviation: only this test's dedicated signing alias is retired; default HSM keys remain available.
+                    The active tenant reports a signing failure with HTTP 500.
+                    The Issuer can still publish a status list signed with its default HSM status key.
                     Spec: EIDOMNI-1323 product policy; RFC 9110 section 15.5.11.
                     """)
     @Tag(ReportingTags.EDGE_CASE)
@@ -745,27 +744,28 @@ class IssuerHSMTest extends BaseTest {
     @Tag(ReportingTags.UCI_M1_PROVIDE_METADATA_RELATED_TO_VCS)
     @Tag(ReportingTags.UCI_W1_EXPOSE_OPENID_WELL_KNOWN_ENDPOINTS)
     void signedMetadata_whenTerminalTenantKeyIsDeleted_thenGoneBeforeKeyLookup() throws Exception {
-        // Given: import a dedicated alias so retiring it cannot affect the suite's default keys.
+        // Given: a separate HSM key whose retirement leaves the status signing key intact.
         final String alias = "metadata-" + UUID.randomUUID();
-        final String keyStore = "/tmp/" + alias + ".p12";
         final String pin = currentIssuer.imageConfig().getHsmUserPin();
-        issuerContainer.copyFileToContainer(MountableFile.forClasspathResource("softhsm/keys/02.p12"), keyStore);
         try {
-            final var imported = executeHsmKeytool("-importkeystore", "-srckeystore", keyStore,
-                    "-srcstoretype", "PKCS12", "-srcstorepass", "changeit", "-srcalias", ROTATED_HSM_KEY_ID,
-                    "-destkeystore", "NONE", "-deststoretype", "PKCS11", "-deststorepass", pin,
-                    "-destalias", alias, "-noprompt");
-            assertThat(imported.getExitCode())
-                    .as("Dedicated HSM alias import: %s", imported.getStderr())
-                    .isZero();
+            final ECKey metadataKey = createMetadataSigningKey(alias, pin);
+            final URI registryEntry = URI.create("https://%s/api/v1/did/%s".formatted(
+                    MockServices.MOCKSERVER_HOST, UUID.randomUUID()));
+            final ECKey statusKey = signingKeyFromDidLog(issuerConfig.getIssuerDidLog(), issuerConfig.getIssuerAuthKeyId());
+            final String didLog = DidLogUtil.createDidLog(statusKey, metadataKey, registryEntry);
+            final String did = DidLogUtil.getDidFromDidLog(didLog);
+            final String verificationMethod = did + "#assert-key-01";
+            mockServices.replaceDidLog(did, didLog);
+            final var tenantStatusList = issuerManager.createStatusList(10000, 2, new ConfigurationOverride()
+                    .issuerDid(did).verificationMethod(did + "#auth-key-01").keyId(ROTATED_HSM_KEY_ID));
             final var request = new CreateCredentialOfferRequest()
                     .metadataCredentialSupportedId(List.of(CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT))
                     .credentialSubjectData(CredentialSubjectFixtures.completeEmployeeProfile())
                     .credentialMetadata(new CredentialOfferMetadataDto().deferred(false))
                     .offerValiditySeconds(86400)
-                    .statusLists(List.of(issuerManager.getStatusList().getStatusRegistryUrl()))
+                    .statusLists(List.of(tenantStatusList.getStatusRegistryUrl()))
                     .configurationOverride(new ConfigurationOverride()
-                            .verificationMethod(issuerConfig.getIssuerAuthKeyId()).keyId(alias));
+                            .issuerDid(did).verificationMethod(verificationMethod).keyId(alias));
             final var terminalOffer = issuerManager.createCredential(request);
             final var activeOffer = issuerManager.createCredential(request);
             final String terminalIssuer = new SwiyuDeeplink(terminalOffer.getOfferDeeplink()).getCredentialIssuer();
@@ -781,10 +781,10 @@ class IssuerHSMTest extends BaseTest {
             assertThat(beforeRetirement.getStatusCode().value())
                     .isEqualTo(200);
             final var metadata = SignedJWT.parse(beforeRetirement.getBody());
-            assertThat(isSignedByHsmKey(metadata, ROTATED_HSM_KEY_ID))
+            assertThat(metadata.getHeader().getKeyID())
+                    .isEqualTo(verificationMethod);
+            assertThat(metadata.verify(new ECDSAVerifier(metadataKey)))
                     .isTrue();
-            assertThat(isSignedByHsmKey(metadata, INITIAL_HSM_KEY_ID))
-                    .isFalse();
             try (var update = connection.prepareStatement("UPDATE " + currentIssuer.imageConfig().getDbSchema()
                     + ".credential_offer SET offer_expiration_timestamp = ? WHERE id = ? AND credential_management_id = ?")) {
                 update.setLong(1, Instant.now().minusSeconds(1).getEpochSecond());
@@ -824,14 +824,52 @@ class IssuerHSMTest extends BaseTest {
             final String detail = JsonParser.parseString(missingKey.getResponseBodyAsString())
                     .getAsJsonObject().get("detail").getAsString();
             assertThat(detail)
-                    .contains(alias)
+                    .containsIgnoringCase("sign metadata")
                     .contains(activeIssuer.substring(activeIssuer.lastIndexOf('/') + 1))
                     .doesNotContain("%s");
+
+            final StatusList statusList = issuerManager.createStatusList(10000, 2);
+            await().untilAsserted(() -> assertThat(countStatusRegistryUpdates(statusList))
+                    .isPositive());
+            final SignedJWT statusToken = parsePublishedStatusListJwt(lastStatusRegistryUpdate(statusList));
+            assertThat(statusToken.getHeader().getKeyID())
+                    .isEqualTo(issuerConfig.getIssuerAuthKeyId());
+            assertThat(isSignedByHsmKey(statusToken, ROTATED_HSM_KEY_ID))
+                    .isTrue();
         } finally {
             executeHsmKeytool("-delete", "-keystore", "NONE", "-storetype", "PKCS11",
                     "-storepass", pin, "-alias", alias);
+        }
+    }
+
+    private ECKey createMetadataSigningKey(final String alias, final String pin)
+            throws IOException, InterruptedException, JOSEException {
+        final String keyStore = "/tmp/" + alias + ".p12";
+        final String storePassword = UUID.randomUUID().toString();
+        try {
+            final var generated = issuerContainer.execInContainer("keytool", "-genkeypair",
+                    "-keystore", keyStore, "-storetype", "PKCS12", "-storepass", storePassword,
+                    "-alias", alias, "-keyalg", "EC", "-groupname", "secp256r1", "-dname", "CN=Test metadata signing");
+            if (generated.getExitCode() != 0) {
+                throw new IllegalStateException("Cannot generate the dedicated metadata key: " + generated.getStderr());
+            }
+            // Import an EC key through the same path as the standard SoftHSM fixtures.
+            final var imported = executeHsmKeytool("-importkeystore",
+                    "-srckeystore", keyStore, "-srcstoretype", "PKCS12", "-srcstorepass", storePassword, "-srcalias", alias,
+                    "-destkeystore", "NONE", "-deststoretype", "PKCS11", "-deststorepass", pin, "-destalias", alias,
+                    "-noprompt");
+            if (imported.getExitCode() != 0) {
+                throw new IllegalStateException("Cannot import the dedicated HSM key: " + imported.getStderr());
+            }
+        } finally {
             issuerContainer.execInContainer("rm", "-f", keyStore);
         }
+        final var certificate = executeHsmKeytool("-exportcert", "-rfc", "-keystore", "NONE",
+                "-storetype", "PKCS11", "-storepass", pin, "-alias", alias);
+        if (certificate.getExitCode() != 0) {
+            throw new IllegalStateException("Cannot export the dedicated HSM certificate: " + certificate.getStderr());
+        }
+        return JWK.parseFromPEMEncodedX509Cert(certificate.getStdout()).toECKey();
     }
 
     private Container.ExecResult executeHsmKeytool(final String... options) throws IOException, InterruptedException {

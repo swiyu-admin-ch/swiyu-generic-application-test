@@ -44,7 +44,7 @@ public class MockServices {
             "/api/v2/protected-issuance-trust-list-statement.*",
             "/api/v2/protected-issuance-trust-list/?",
             "/api/v2/non-compliance-trust-list/?",
-            "/api/v1/statuslist/tp2-trust-statements\\.jwt"
+            "/api/v1/statuslist/tp2-trust-statements(-ed25519)?\\.jwt"
     );
     private static final ObjectMapper OBJECT_MAPPER = JsonMapper.builder()
             .disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
@@ -187,5 +187,10 @@ public class MockServices {
 
     public void setCurrentStatusList(final String issuerDid, final String statusList) {
         statusRegistry.setCurrent(issuerDid, statusList);
+    }
+
+    /** Serve the latest accepted JWT from the Issuer unchanged, including its original signature and key id. */
+    public void serveOriginalStatusListToken(final String statusListUri) {
+        statusRegistry.serveOriginalToken(statusListUri);
     }
 }
