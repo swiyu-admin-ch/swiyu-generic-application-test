@@ -12,6 +12,7 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.environment.UseVerifiers;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.VerifierVariant;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialConfigurationFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialSubjectFixtures;
+import ch.admin.bj.swiyu.swiyu_test_wallet.mock.ManagementAccessToken;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.UseWallet;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.artefact.DpopProof;
@@ -49,6 +50,8 @@ class ManagementOAuthDpopE2ETest extends BaseTest {
     private static final String INVALID_DPOP_PROOF = "invalid_dpop_proof";
     private static final String INVALID_TOKEN = "invalid_token";
     private static final Duration OUTSIDE_TIME_WINDOW = Duration.ofMinutes(5);
+    // Longer than the 60 seconds of clock skew the components tolerate.
+    private static final Duration BEYOND_CLOCK_SKEW = Duration.ofMinutes(2);
     private static final String JWS_ALGORITHMS = "SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWSALGORITHMS";
 
     @Test
@@ -182,6 +185,62 @@ class ManagementOAuthDpopE2ETest extends BaseTest {
                 .isEqualTo(callbacksBefore);
     }
 
+    @ParameterizedTest(name = "{0}: {1}")
+    @MethodSource("untrustedTokens")
+    @XrayTest(
+            key = "EIDOMNI-XXX",
+            summary = "Management API rejects an access token that was not issued for it",
+            description = """
+                    Given a Management API of the Credential Issuer or Verifier that accepts the token of its Business System.
+                    When the same call presents, with a valid DPoP proof, the OID4VCI access token of a Wallet, the token of the
+                    other Business System, a token signed by an unpublished key, a token of another Authorization Server, an
+                    expired token, or a token signed with HS256 and the public key.
+                    Then the component answers HTTP 401 with `invalid_token`, discloses nothing, and its state does not change.
+                    Deviation: one requirement of the access token is violated per case.
+                    Spec: RFC 9449 §7.1; RFC 6750 §3.1; RFC 7519 §4.1.1, §4.1.3, §4.1.4; RFC 8725 §2.1.
+                    """)
+    @Tag(ReportingTags.EDGE_CASE)
+    @Tag(ReportingTags.UCI_P1_GET_JWT_FOR_ACCESSING)
+    @Tag(ReportingTags.UCI_C3_UPDATE_THE_STATUS_OF_AN_OFFER_OR_VC)
+    @Tag(ReportingTags.UCV_M3_RETRIEVE_VERIFICATION_RESULT)
+    void managementRequest_whenAccessTokenIsNotTrusted_thenRejected(
+            final Component component,
+            final UntrustedToken untrusted) {
+        // Given: the call is accepted with the token of the Business System, then its effect is undone.
+        final ManagementCall call = managementCall(component);
+        final JWK clientKey = DPoPSupport.generateKey(JWSAlgorithm.ES256);
+        final String trustedToken = trustedToken(component.audience, clientKey).build();
+        assertThat(statusOf(call, "DPoP " + trustedToken, call.proof(trustedToken).signedWith(clientKey).build()))
+                .isEqualTo(200);
+        call.undo().run();
+        final Object stateBefore = call.state().get();
+
+        // When
+        final HttpClientErrorException refusal = switch (untrusted) {
+            case WALLET_TOKEN -> refusalOfWalletToken(call);
+            case TOKEN_FOR_THE_OTHER_COMPONENT -> refusalOf(call, clientKey,
+                    trustedToken(component.other().audience, clientKey).build());
+            case SIGNED_BY_AN_UNPUBLISHED_KEY -> refusalOf(call, clientKey,
+                    trustedToken(component.audience, clientKey).signedByAnotherKey().build());
+            case ISSUED_BY_ANOTHER_SERVER -> refusalOf(call, clientKey,
+                    trustedToken(component.audience, clientKey).withIssuer("https://attacker.example.com").build());
+            case EXPIRED -> refusalOf(call, clientKey,
+                    trustedToken(component.audience, clientKey).expiredAt(Instant.now().minus(BEYOND_CLOCK_SKEW)).build());
+            case SIGNED_WITH_HS256 -> refusalOf(call, clientKey,
+                    trustedToken(component.audience, clientKey).signedWithHs256AndThePublicKey().build());
+        };
+
+        // Then
+        assertThat(refusal.getStatusCode().value())
+                .isEqualTo(401);
+        assertThat(refusal.getResponseHeaders().getFirst(HttpHeaders.WWW_AUTHENTICATE))
+                .contains("error=\"" + INVALID_TOKEN + "\"");
+        assertThat(refusal.getResponseBodyAsString())
+                .isEmpty();
+        assertThat(call.state().get())
+                .isEqualTo(stateBefore);
+    }
+
     /** A call an attacker wants to make, and what the business observes when it has an effect. */
     private record ManagementCall(HttpMethod method, String url, String query, Supplier<Object> state, Runnable undo) {
 
@@ -198,6 +257,10 @@ class ManagementOAuthDpopE2ETest extends BaseTest {
 
         Component(final String audience) {
             this.audience = audience;
+        }
+
+        Component other() {
+            return this == ISSUER ? VERIFIER : ISSUER;
         }
     }
 
@@ -221,6 +284,39 @@ class ManagementOAuthDpopE2ETest extends BaseTest {
     private static Stream<Arguments> deviatingProofs() {
         return Stream.of(Component.values()).flatMap(component ->
                 Stream.of(ProofDeviation.values()).map(deviation -> Arguments.of(component, deviation)));
+    }
+
+    private enum UntrustedToken {
+        WALLET_TOKEN,
+        TOKEN_FOR_THE_OTHER_COMPONENT,
+        SIGNED_BY_AN_UNPUBLISHED_KEY,
+        ISSUED_BY_ANOTHER_SERVER,
+        EXPIRED,
+        SIGNED_WITH_HS256
+    }
+
+    private static Stream<Arguments> untrustedTokens() {
+        return Stream.of(Component.values()).flatMap(component ->
+                Stream.of(UntrustedToken.values()).map(untrusted -> Arguments.of(component, untrusted)));
+    }
+
+    private ManagementAccessToken.Builder trustedToken(final String audience, final JWK dpopKey) {
+        return mockServices.authorizationServer()
+                .accessToken(audience)
+                .boundTo(dpopKey);
+    }
+
+    private HttpClientErrorException refusalOf(final ManagementCall call, final JWK dpopKey, final String accessToken) {
+        return refusalOf(call, "DPoP " + accessToken, call.proof(accessToken).signedWith(dpopKey).build());
+    }
+
+    /** The Wallet uses the token and the DPoP key it legitimately obtained from the Credential Issuer. */
+    private HttpClientErrorException refusalOfWalletToken(final ManagementCall call) {
+        final var offer = issuerManager.createCredentialOffer(CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT);
+        final String walletToken = wallet.collectOffer(toUri(offer.getOfferDeeplink()), 1).getToken().getAccessToken();
+        return refusalOf(call, "DPoP " + walletToken, wallet.dpopProof(call.method().name(), call.url())
+                .accessToken(walletToken)
+                .build());
     }
 
     private ManagementCall managementCall(final Component component) {
