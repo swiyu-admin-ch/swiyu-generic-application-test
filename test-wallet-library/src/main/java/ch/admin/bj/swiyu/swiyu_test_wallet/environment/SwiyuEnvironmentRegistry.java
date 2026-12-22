@@ -78,6 +78,8 @@ public class SwiyuEnvironmentRegistry {
         ensureRunning("mockserver", sharedMockServer);
         stopUnselectedIssuers(selection.issuers());
         stopUnselectedVerifiers(selection.verifiers());
+        // Reset callback WebSocket clients at each class boundary so cleared expectations cannot accumulate reconnects.
+        mockServices.resetMockServerRoutes(sharedMockClient);
         if (selection.hsm()) {
             supportServices.softHsm();
         }

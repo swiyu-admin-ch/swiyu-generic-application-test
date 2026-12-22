@@ -78,7 +78,7 @@ class ProtectedTransactionCodeE2ETest extends BaseTest {
     }
 
     @Test
-    @XrayTest(key = "EIDOMNI-XXX",
+    @XrayTest(key = "EIDOMNI-1807",
             summary = "Text transaction code with custom length interoperates with protected credential collection and verification",
             description = """
                     Given the Business Issuer creates an offer requiring a text transaction code with a custom length.
