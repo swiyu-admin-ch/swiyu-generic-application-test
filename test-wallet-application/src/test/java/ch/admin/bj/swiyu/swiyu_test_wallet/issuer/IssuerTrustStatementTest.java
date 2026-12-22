@@ -35,6 +35,7 @@ import java.text.ParseException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -302,6 +303,104 @@ class IssuerTrustStatementTest extends BaseTest {
                     .isEqualTo(idTsCallsBefore + 1);
             assertThat(tp2Routes.protectedIssuanceAuthorizationRequests(issuerOverride.getIssuerDid()))
                     .isEqualTo(piaTsCallsBefore + 1);
+        } finally {
+            tp2Routes.restoreDefaults(issuerConfig, verifierConfig, trustConfig, OBJECT_MAPPER);
+        }
+    }
+
+    @Test
+    @XrayTest(
+            key = "EIDOMNI-1808",
+            summary = "Credential Issuer includes the validated idTS in signed metadata without a Status Registry token",
+            description = """
+                    Given a Credential Issuer without a Status Registry token in the database and a valid TP2 idTS
+                    referencing a public status list.
+                    When the Wallet requests the Issuer's signed metadata.
+                    Then the Issuer fetches the public status list without an access token and includes the validated
+                    idTS in the signed metadata.
+                    Spec: Trust Protocol 2.0, Issuer Metadata; Swiss issuance profile 1.0 §12.2.3.
+                    """)
+    @Tag(ReportingTags.EDGE_CASE)
+    @Tag(ReportingTags.UCI_W1_EXPOSE_OPENID_WELL_KNOWN_ENDPOINTS)
+    void tenantIssuerMetadata_whenNoStatusRegistryTokenInDatabase_thenInjectsValidatedIdTs() throws Exception {
+        final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes();
+        final String schema = currentIssuer.imageConfig().getDbSchema();
+        final Map<String, Object> savedStatusRegistryToken = new HashMap<>();
+
+        try {
+            // Given a fresh idTS subject and trust status list so neither trust nor status cache can hide the scenario
+            tp2Routes.isolateStatusList();
+            tp2Routes.registerIssuerSuccess(CACHED_TRUST_STATEMENT_LIFETIME);
+            final ConfigurationOverride issuerOverride = uniqueIssuerOverride();
+            final WalletBatchEntry walletEntry = walletEntryWithOffer(
+                    issuerOverride,
+                    CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT
+            );
+
+            try (var query = connection.prepareStatement("""
+                    SELECT access_token, refresh_token, last_refresh, created_at, last_modified_at
+                    FROM %s.token_set WHERE api_target = 'STATUS_REGISTRY'
+                    """.formatted(schema));
+                 var row = query.executeQuery()) {
+                assertThat(row.next())
+                        .as("the test environment must start with a Status Registry token row to remove")
+                        .isTrue();
+                savedStatusRegistryToken.put("access_token", row.getString("access_token"));
+                savedStatusRegistryToken.put("refresh_token", row.getString("refresh_token"));
+                savedStatusRegistryToken.put("last_refresh", row.getTimestamp("last_refresh"));
+                savedStatusRegistryToken.put("created_at", row.getTimestamp("created_at"));
+                savedStatusRegistryToken.put("last_modified_at", row.getTimestamp("last_modified_at"));
+            }
+
+            try {
+                stmt.executeUpdate(
+                        "DELETE FROM %s.token_set WHERE api_target = 'STATUS_REGISTRY'".formatted(schema));
+                try (var query = connection.prepareStatement("""
+                        SELECT COUNT(*) FROM %s.token_set WHERE api_target = 'STATUS_REGISTRY'
+                        """.formatted(schema));
+                     var row = query.executeQuery()) {
+                    assertThat(row.next()).isTrue();
+                    assertThat(row.getInt(1))
+                            .as("no Status Registry token must remain in the database before the metadata request")
+                            .isZero();
+                }
+
+                // When
+                final IssuerMetadata metadata = wallet.getIssuerWellKnownMetadata(walletEntry);
+
+                // Then
+                final String idTs = metadata.getCredentialIssuerIdentityTrustStatement();
+                assertIdentityTrustStatement(idTs, issuerOverride.getIssuerDid());
+                assertResolvedTrustStatus(mockServerClient, idTs, trustConfig, trustConfig.getTrustAssertKeyId());
+                try (var query = connection.prepareStatement("""
+                        SELECT COUNT(*) FROM %s.token_set WHERE api_target = 'STATUS_REGISTRY'
+                        """.formatted(schema));
+                     var row = query.executeQuery()) {
+                    assertThat(row.next()).isTrue();
+                    assertThat(row.getInt(1))
+                            .as("the Issuer must read the public status list without creating a Status Registry token")
+                            .isZero();
+                }
+            } finally {
+                try (var restore = connection.prepareStatement("""
+                        INSERT INTO %s.token_set
+                            (api_target, access_token, refresh_token, last_refresh, created_at, last_modified_at)
+                        VALUES ('STATUS_REGISTRY', ?, ?, ?, ?, ?)
+                        ON CONFLICT (api_target) DO UPDATE SET
+                            access_token = EXCLUDED.access_token,
+                            refresh_token = EXCLUDED.refresh_token,
+                            last_refresh = EXCLUDED.last_refresh,
+                            created_at = EXCLUDED.created_at,
+                            last_modified_at = EXCLUDED.last_modified_at
+                        """.formatted(schema))) {
+                    restore.setString(1, (String) savedStatusRegistryToken.get("access_token"));
+                    restore.setString(2, (String) savedStatusRegistryToken.get("refresh_token"));
+                    restore.setObject(3, savedStatusRegistryToken.get("last_refresh"));
+                    restore.setObject(4, savedStatusRegistryToken.get("created_at"));
+                    restore.setObject(5, savedStatusRegistryToken.get("last_modified_at"));
+                    restore.executeUpdate();
+                }
+            }
         } finally {
             tp2Routes.restoreDefaults(issuerConfig, verifierConfig, trustConfig, OBJECT_MAPPER);
         }
