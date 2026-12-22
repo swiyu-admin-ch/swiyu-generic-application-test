@@ -5,6 +5,7 @@ import ch.admin.bj.swiyu.gen.issuer.model.CredentialStatusType;
 import ch.admin.bj.swiyu.gen.issuer.model.UpdateCredentialStatusRequestType;
 import ch.admin.bj.swiyu.gen.verifier.model.VerificationStatus;
 import ch.admin.bj.swiyu.swiyu_test_wallet.BaseTest;
+import ch.admin.bj.swiyu.swiyu_test_wallet.config.OAuthContainerConfig;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.IssuerVariant;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.UseIssuers;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.UseVerifiers;
@@ -13,23 +14,41 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialConfigurationFixtur
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialSubjectFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.UseWallet;
+import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.artefact.DpopProof;
+import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.DPoPSupport;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.jwk.JWK;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.web.client.HttpClientErrorException;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 import static ch.admin.bj.swiyu.swiyu_test_wallet.test_support.verification_result.CredentialEvaluationAssert.assertEvaluation;
 import static ch.admin.bj.swiyu.swiyu_test_wallet.test_support.verification_result.TokenStatusListValues.VALID;
 import static ch.admin.bj.swiyu.swiyu_test_wallet.util.PathSupport.toUri;
 import static ch.admin.bj.swiyu.swiyu_test_wallet.verifier.VerificationRequests.DEFAULT_CREDENTIAL_ID;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 @UseIssuers(IssuerVariant.MANAGEMENT_OAUTH)
 @UseVerifiers(VerifierVariant.MANAGEMENT_OAUTH)
 @UseWallet(dpop = true, encryption = true)
 class ManagementOAuthDpopE2ETest extends BaseTest {
 
+    private static final String INVALID_DPOP_PROOF = "invalid_dpop_proof";
+    private static final String INVALID_TOKEN = "invalid_token";
+    private static final Duration OUTSIDE_TIME_WINDOW = Duration.ofMinutes(5);
     private static final String JWS_ALGORITHMS = "SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWSALGORITHMS";
 
     @Test
@@ -93,5 +112,167 @@ class ManagementOAuthDpopE2ETest extends BaseTest {
 
         // Then
         issuerManager.verifyStatus(offer.getManagementId(), CredentialStatusType.REVOKED);
+    }
+
+    @ParameterizedTest(name = "{0}: {1}")
+    @MethodSource("deviatingProofs")
+    @XrayTest(
+            key = "EIDOMNI-XXX",
+            summary = "Management API rejects a DPoP proof that does not authorize the call",
+            description = """
+                    Given a Business System whose call to the Management API of the Credential Issuer or Verifier was accepted
+                    with its DPoP-bound access token and a valid proof.
+                    When an attacker sends the same call with a replayed proof, a proof of another key, a proof for another HTTP
+                    method, a proof that is too old or from the future, or the DPoP-bound token with the Bearer scheme.
+                    Then the component answers HTTP 401 with the matching error, its state does not change, and no callback is sent.
+                    Deviation: one requirement of the DPoP proof or of its use is violated per case.
+                    Spec: RFC 9449 §4.3, §7.1, §7.2, §11.1.
+                    """)
+    @Tag(ReportingTags.EDGE_CASE)
+    @Tag(ReportingTags.UCI_P1_GET_JWT_FOR_ACCESSING)
+    @Tag(ReportingTags.UCI_C3_UPDATE_THE_STATUS_OF_AN_OFFER_OR_VC)
+    @Tag(ReportingTags.UCV_M3_RETRIEVE_VERIFICATION_RESULT)
+    void managementRequest_whenDpopProofDeviates_thenRejectedWithoutSideEffect(
+            final Component component,
+            final ProofDeviation deviation) {
+        // Given: the call is accepted with this token and proof, then its effect is undone.
+        final ManagementCall call = managementCall(component);
+        final JWK businessKey = DPoPSupport.generateKey(JWSAlgorithm.ES256);
+        final String accessToken = mockServices.authorizationServer()
+                .accessToken(component.audience)
+                .boundTo(businessKey)
+                .build();
+        final String acceptedProof = call.proof(accessToken).signedWith(businessKey).build();
+        assertThat(statusOf(call, "DPoP " + accessToken, acceptedProof))
+                .isEqualTo(200);
+        call.undo().run();
+        final Object stateBefore = call.state().get();
+        final int callbacksBefore = awaitStableCallbacks(component);
+
+        // When
+        final HttpClientErrorException refusal = switch (deviation) {
+            case REPLAYED_PROOF -> refusalOf(call, "DPoP " + accessToken, acceptedProof);
+            case PROOF_OF_ANOTHER_KEY -> refusalOf(call, "DPoP " + accessToken, call.proof(accessToken)
+                    .signedWith(DPoPSupport.generateKey(JWSAlgorithm.ES256))
+                    .build());
+            case PROOF_FOR_ANOTHER_METHOD -> refusalOf(call, "DPoP " + accessToken, call.proof(accessToken)
+                    .signedWith(businessKey)
+                    .withHtm("POST")
+                    .build());
+            case PROOF_TOO_OLD -> refusalOf(call, "DPoP " + accessToken, call.proof(accessToken)
+                    .signedWith(businessKey)
+                    .withIssuedAt(Instant.now().minus(OUTSIDE_TIME_WINDOW))
+                    .build());
+            case PROOF_FROM_THE_FUTURE -> refusalOf(call, "DPoP " + accessToken, call.proof(accessToken)
+                    .signedWith(businessKey)
+                    .withIssuedAt(Instant.now().plus(OUTSIDE_TIME_WINDOW))
+                    .build());
+            case BOUND_TOKEN_AS_BEARER -> refusalOf(call, "Bearer " + accessToken, null);
+        };
+
+        // Then
+        assertThat(refusal.getStatusCode().value())
+                .isEqualTo(401);
+        assertThat(refusal.getResponseHeaders().getFirst(HttpHeaders.WWW_AUTHENTICATE))
+                .startsWith(deviation.scheme)
+                .contains("error=\"" + deviation.error + "\"");
+        assertThat(call.state().get())
+                .isEqualTo(stateBefore);
+        assertThat(awaitStableCallbacks(component))
+                .isEqualTo(callbacksBefore);
+    }
+
+    /** A call an attacker wants to make, and what the business observes when it has an effect. */
+    private record ManagementCall(HttpMethod method, String url, String query, Supplier<Object> state, Runnable undo) {
+
+        DpopProof.Builder proof(final String accessToken) {
+            return DpopProof.forRequest(method.name(), url).accessToken(accessToken);
+        }
+    }
+
+    private enum Component {
+        ISSUER(OAuthContainerConfig.ISSUER_AUDIENCE),
+        VERIFIER(OAuthContainerConfig.VERIFIER_AUDIENCE);
+
+        private final String audience;
+
+        Component(final String audience) {
+            this.audience = audience;
+        }
+    }
+
+    private enum ProofDeviation {
+        REPLAYED_PROOF("DPoP", INVALID_DPOP_PROOF),
+        PROOF_OF_ANOTHER_KEY("DPoP", INVALID_DPOP_PROOF),
+        PROOF_FOR_ANOTHER_METHOD("DPoP", INVALID_DPOP_PROOF),
+        PROOF_TOO_OLD("DPoP", INVALID_DPOP_PROOF),
+        PROOF_FROM_THE_FUTURE("DPoP", INVALID_DPOP_PROOF),
+        BOUND_TOKEN_AS_BEARER("Bearer", INVALID_TOKEN);
+
+        private final String scheme;
+        private final String error;
+
+        ProofDeviation(final String scheme, final String error) {
+            this.scheme = scheme;
+            this.error = error;
+        }
+    }
+
+    private static Stream<Arguments> deviatingProofs() {
+        return Stream.of(Component.values()).flatMap(component ->
+                Stream.of(ProofDeviation.values()).map(deviation -> Arguments.of(component, deviation)));
+    }
+
+    private ManagementCall managementCall(final Component component) {
+        return component == Component.ISSUER ? suspendIssuedCredential() : readVerification();
+    }
+
+    private ManagementCall suspendIssuedCredential() {
+        final var offer = issuerManager.createCredentialOffer(CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT);
+        wallet.collectOffer(toUri(offer.getOfferDeeplink()), 1);
+        return new ManagementCall(
+                HttpMethod.PATCH,
+                currentIssuer.serviceUrl() + "/management/api/credentials/" + offer.getManagementId() + "/status",
+                "?credentialStatus=" + UpdateCredentialStatusRequestType.SUSPENDED,
+                () -> issuerManager.getStatusById(offer.getManagementId()).getStatus(),
+                () -> issuerManager.updateState(offer.getManagementId(), UpdateCredentialStatusRequestType.ISSUED)
+        );
+    }
+
+    private ManagementCall readVerification() {
+        final var verification = verifierManager.verificationRequest()
+                .acceptedIssuerDid(issuerConfig.getIssuerDid())
+                .withDCQL()
+                .createManagementResponse();
+        return new ManagementCall(
+                HttpMethod.GET,
+                currentVerifier.serviceUrl() + "/management/api/verifications/" + verification.getId(),
+                "",
+                () -> verifierManager.getVerificationById(verification.getId()).getState(),
+                () -> { }
+        );
+    }
+
+    private int awaitStableCallbacks(final Component component) {
+        return component == Component.ISSUER ? awaitStableIssuerCallbacks() : awaitStableVerifierCallbacks();
+    }
+
+    private HttpClientErrorException refusalOf(final ManagementCall call, final String authorization, final String proof) {
+        return catchThrowableOfType(HttpClientErrorException.class, () -> statusOf(call, authorization, proof));
+    }
+
+    private int statusOf(final ManagementCall call, final String authorization, final String proof) {
+        return restClient.method(call.method())
+                .uri(call.url() + call.query())
+                .headers(headers -> {
+                    headers.set(HttpHeaders.AUTHORIZATION, authorization);
+                    if (proof != null) {
+                        headers.set("DPoP", proof);
+                    }
+                })
+                .retrieve()
+                .toBodilessEntity()
+                .getStatusCode()
+                .value();
     }
 }
