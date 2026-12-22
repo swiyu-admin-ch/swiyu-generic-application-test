@@ -547,8 +547,12 @@ class VerifierTrustStatementTest extends BaseTest {
             // Then
             assertVerifierInfoEntries(verifierInfo, algorithm);
             assertThat(tp2Routes.verificationQueryPublicStatementSubmissions()).isEqualTo(submissionsBefore + 1);
-            assertThat(requestObjectPayload.path("scope").asText()).isEqualTo(scope);
-            assertThat(requestObjectPayload.has("dcql_query")).isFalse();
+            assertThat(requestObjectPayload.has("scope"))
+                    .as("Authorization Request must not contain a scope parameter when a vqPS is embedded")
+                    .isFalse();
+            assertThat(requestObjectPayload.path("dcql_query").path("credentials").size())
+                    .as("Authorization Request must contain the complete dcql_query when a vqPS is embedded")
+                    .isEqualTo(1);
             assertVerifierInfoStatementSubject(verifierInfo, IDENTITY_TRUST_STATEMENT_TYPE, verifierDid);
             assertVerifierInfoStatementSubject(
                     verifierInfo,
@@ -629,10 +633,12 @@ class VerifierTrustStatementTest extends BaseTest {
                     .isTrue();
             assertThat(requestObject.path("client_id").asText())
                     .isEqualTo("decentralized_identifier:" + overrideDid);
-            assertThat(requestObject.path("scope").asText())
-                    .isEqualTo(scope);
-            assertThat(requestObject.has("dcql_query"))
+            assertThat(requestObject.has("scope"))
+                    .as("Authorization Request must not contain a scope parameter when a vqPS is embedded")
                     .isFalse();
+            assertThat(requestObject.path("dcql_query").path("credentials").size())
+                    .as("Authorization Request must contain the complete dcql_query when a vqPS is embedded")
+                    .isEqualTo(1);
             final String vqPs = firstVerifierInfoEntry(
                     requestObject.path("verifier_info"), VERIFICATION_QUERY_PUBLIC_STATEMENT_TYPE);
             assertThat(vqPs)

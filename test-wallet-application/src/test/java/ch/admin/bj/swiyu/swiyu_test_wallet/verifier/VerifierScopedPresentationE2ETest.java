@@ -90,14 +90,18 @@ class VerifierScopedPresentationE2ETest extends BaseTest {
             assertThat(requestJwt.verify(new ECDSAVerifier(trustedVerifierKey)))
                     .isTrue();
 
-            // Then the query is communicated through scope, not duplicated as a direct query.
+            // Then the complete query is sent directly and the registered vqPS is embedded without a scope parameter.
             final var payload = JwtSupport.decodePayloadToJsonNode(signedRequest);
             assertThat(registry.verificationQueryPublicStatementSubmissions())
                     .isEqualTo(submissionsBefore + 1);
-            assertThat(payload.path("scope").asString())
-                    .isEqualTo(scope);
-            assertThat(payload.has("dcql_query"))
+            assertThat(payload.has("scope"))
                     .isFalse();
+            assertThat(payload.path("dcql_query").path("credentials").size())
+                    .isEqualTo(1);
+            assertThat(payload.path("dcql_query").path("credentials").get(0).path("id").asString())
+                    .isEqualTo(DEFAULT_CREDENTIAL_ID);
+            assertThat(payload.path("dcql_query").path("credentials").get(0).path("claims").get(0).path("path").get(0).asString())
+                    .isEqualTo("name");
             final List<SignedJWT> queryStatements = new ArrayList<>();
             for (final var info : payload.path("verifier_info")) {
                 final SignedJWT statement = SignedJWT.parse(info.path("data").asString());
@@ -115,7 +119,7 @@ class VerifierScopedPresentationE2ETest extends BaseTest {
             assertThat(registeredQuery.path("query").path("credentials").get(0).path("claims").get(0).path("path").get(0).asString())
                     .isEqualTo("name");
 
-            // When the existing Wallet scope resolver checks the valid VQPS and selects its query.
+            // When the Wallet consumes the direct DCQL query and sends its selective presentation.
             final RequestObject request = mapper.readValue(requestJwt.getPayload().toString(), RequestObject.class);
             final var presentation = entry.createSelectiveDisclosurePresentationForSdJwtIndex(0, request);
             SdJwtAssert.assertThat(presentation)
