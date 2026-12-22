@@ -3,6 +3,7 @@ package ch.admin.bj.swiyu.swiyu_test_wallet.environment;
 import ch.admin.bj.swiyu.swiyu_test_wallet.config.*;
 import ch.admin.bj.swiyu.swiyu_test_wallet.issuer.ServiceLocationContext;
 import ch.admin.bj.swiyu.swiyu_test_wallet.mock.MockServices;
+import ch.admin.bj.swiyu.swiyu_test_wallet.mock.WebhookClient;
 import ch.admin.bj.swiyu.swiyu_test_wallet.verifier.BusinessVerifier;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.DPoPSupport;
 import com.nimbusds.jose.JWSAlgorithm;
@@ -61,6 +62,7 @@ public final class VerifierRuntimeFactory {
 
         if (variant == VerifierVariant.MANAGEMENT_OAUTH) {
             OAuthContainerConfig.trustAuthorizationServer(container, OAuthContainerConfig.VERIFIER_AUDIENCE);
+            OAuthContainerConfig.authenticateWebhook(container, WebhookClient.VERIFIER);
         }
         if (variant.requiresHsm()) {
             container.dependsOn(supportServices.softHsm());

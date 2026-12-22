@@ -1,6 +1,7 @@
 package ch.admin.bj.swiyu.swiyu_test_wallet.config;
 
 import ch.admin.bj.swiyu.swiyu_test_wallet.mock.AuthorizationServer;
+import ch.admin.bj.swiyu.swiyu_test_wallet.mock.WebhookClient;
 import lombok.experimental.UtilityClass;
 import org.testcontainers.containers.GenericContainer;
 
@@ -23,6 +24,15 @@ public class OAuthContainerConfig {
     public static void trustAuthorizationServer(final GenericContainer<?> container, final String audience) {
         container.withEnv("SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUERURI", AuthorizationServer.ISSUER)
                 .withEnv("SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_AUDIENCES", audience);
+    }
+
+    /** Makes the container authenticate its webhook callbacks as this client of the simulated {@link AuthorizationServer}. */
+    public static void authenticateWebhook(final GenericContainer<?> container, final WebhookClient client) {
+        container.withEnv("WEBHOOK_AUTH_TYPE", "OAUTH2")
+                .withEnv("SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_WEBHOOK_CLIENTID", client.clientId())
+                .withEnv("SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_WEBHOOK_CLIENTSECRET", client.clientSecret())
+                .withEnv("SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_WEBHOOK_AUTHORIZATIONGRANTTYPE", "client_credentials")
+                .withEnv("SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_WEBHOOK_TOKENURI", AuthorizationServer.TOKEN_URI);
     }
 
     /**

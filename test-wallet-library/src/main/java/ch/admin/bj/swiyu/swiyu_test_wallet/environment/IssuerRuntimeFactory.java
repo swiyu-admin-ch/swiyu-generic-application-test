@@ -8,6 +8,7 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.issuer.IssuanceService;
 import ch.admin.bj.swiyu.swiyu_test_wallet.issuer.IssuerConfig;
 import ch.admin.bj.swiyu.swiyu_test_wallet.issuer.ServiceLocationContext;
 import ch.admin.bj.swiyu.swiyu_test_wallet.mock.MockServices;
+import ch.admin.bj.swiyu.swiyu_test_wallet.mock.WebhookClient;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.DPoPSupport;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.jwk.JWK;
@@ -84,6 +85,7 @@ public final class IssuerRuntimeFactory {
 
         if (variant == IssuerVariant.MANAGEMENT_OAUTH) {
             OAuthContainerConfig.trustAuthorizationServer(container, OAuthContainerConfig.ISSUER_AUDIENCE);
+            OAuthContainerConfig.authenticateWebhook(container, WebhookClient.ISSUER);
         }
         if (variant == IssuerVariant.OFFER_EXPIRATION) {
             container.withEnv("CREDENTIAL_OFFER_EXPIRATION_INTERVAL", "PT1S");
