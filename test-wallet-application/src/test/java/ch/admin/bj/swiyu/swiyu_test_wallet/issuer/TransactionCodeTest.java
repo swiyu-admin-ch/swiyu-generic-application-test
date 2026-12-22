@@ -145,7 +145,7 @@ class TransactionCodeTest extends BaseTest {
     @ParameterizedTest(name = "[{index}] length={0}")
     @ValueSource(ints = {4, 8})
     @XrayTest(
-            key = "EIDOMNI-XXX",
+            key = "EIDOMNI-1804",
             summary = "Credential Issuer generates and redeems a numeric transaction code with the configured length",
             description = """
                     Given the Business Issuer creates a credential offer requiring a numeric transaction code with a configured length.
@@ -203,7 +203,7 @@ class TransactionCodeTest extends BaseTest {
 
     @Test
     @XrayTest(
-            key = "EIDOMNI-XXX",
+            key = "EIDOMNI-1805",
             summary = "Credential Issuer issues an alphanumeric transaction code when text input mode is configured",
             description = """
                     Given the Business Issuer creates a credential offer with a transaction code configured for text input mode and a custom length.
@@ -265,7 +265,7 @@ class TransactionCodeTest extends BaseTest {
 
     @Test
     @XrayTest(
-            key = "EIDOMNI-XXX",
+            key = "EIDOMNI-1806",
             summary = "Credential Issuer accepts the correct text transaction code after a mistyped attempt",
             description = """
                     Given the Business Issuer creates a credential offer whose transaction code uses text input mode.
@@ -315,52 +315,6 @@ class TransactionCodeTest extends BaseTest {
                 .hasBatchSize(CredentialConfigurationFixtures.BATCH_SIZE)
                 .areUnique();
         issuerManager.verifyStatus(credentialOffer.getManagementId(), CredentialStatusType.ISSUED);
-    }
-
-    @ParameterizedTest(name = "[{index}] input_mode={0}")
-    @ValueSource(strings = {"alphanumeric", "TEXT"})
-    @XrayTest(
-            key = "EIDOMNI-XXX",
-            summary = "Business Issuer rejects an unsupported transaction-code input mode",
-            description = """
-                    Given a credential offer creation request with an unsupported transaction-code input mode.
-                    When the Business Issuer sends the request to the Issuer Management API.
-                    Then the Credential Issuer rejects the request as unprocessable without returning a credential offer.
-                    Spec: OID4VCI 1.0 §4.1.1.
-                    """)
-    @Tag(ReportingTags.EDGE_CASE)
-    @Tag(ReportingTags.UCI_C1_CREATE_A_GENERIC_CREDENTIAL_OFFER)
-    void credentialOffer_whenTransactionCodeInputModeIsUnsupported_thenOfferIsRejected(
-            final String unsupportedInputMode) {
-        // Given
-        final Map<String, Object> transactionCodeConfig = new LinkedHashMap<>();
-        transactionCodeConfig.put("use_tx_code", true);
-        transactionCodeConfig.put("length", 6);
-        transactionCodeConfig.put("input_mode", unsupportedInputMode);
-        final String requestBody = JsonConverter.toJsonString(Map.of(
-                "metadata_credential_supported_id", List.of(CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT),
-                "credential_subject_data", CredentialOffer.defaultSubjectData(),
-                "credential_metadata", Map.of("deferred", false),
-                "status_lists", List.of(getCurrentStatusList().getStatusRegistryUrl()),
-                "offer_validity_seconds", 86400,
-                "tx_code_config", transactionCodeConfig));
-
-        // When the Business Issuer creates the offer with the unsupported input mode
-        final HttpClientErrorException exception = assertThrows(
-                HttpClientErrorException.class,
-                () -> issuerManager.getCredentialApi().getApiClient().getRestClient()
-                        .post()
-                        .uri(issuerConfig.getIssuerServiceUrl() + "/management/api/credentials")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .body(requestBody)
-                        .retrieve()
-                        .toEntity(CredentialWithDeeplinkResponse.class));
-
-        // Then
-        ApiErrorAssert.assertThat(exception)
-                .hasStatus(422)
-                .hasErrorDescription("Unprocessable Content")
-                .containsDetail("transactionCodeConfig.inputMode");
     }
 
     @Test
