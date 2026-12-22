@@ -153,6 +153,12 @@ public class IssuerContainerConfig {
                 configureMultipleSigningKeys(containerBuilder, config);
             }
 
+            OAuthContainerConfig.configureOptOut(
+                    containerBuilder,
+                    issuerImageConfig.getManagementOauthEnabled(),
+                    issuerImageConfig.getMonitoringOauthEnabled()
+            );
+
             if (managementAuthConfig.isEnabled()) {
                 containerBuilder
                         .withEnv("SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUERURI",

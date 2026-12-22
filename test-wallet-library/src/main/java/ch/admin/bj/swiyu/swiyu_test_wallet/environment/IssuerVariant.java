@@ -87,6 +87,10 @@ public enum IssuerVariant {
         if (this == NO_REFRESH_TOKEN_ROTATION) {
             config.setAllowRefreshTokenRotation(false);
         }
+        if (requiresKeycloak()) {
+            config.setManagementOauthEnabled(null);
+            config.setMonitoringOauthEnabled(null);
+        }
         if (this == RENEWAL_DEFAULT) {
             config.setEnableSuspendedRenewal(null);
         } else if (this == RENEWAL_STRICT) {
@@ -112,6 +116,8 @@ public enum IssuerVariant {
         target.setTrustRegistryMaxCacheSize(source.getTrustRegistryMaxCacheSize());
         target.setTrustRegistryMaxCacheTtlSeconds(source.getTrustRegistryMaxCacheTtlSeconds());
         target.setTrustRegistryClockSkewBufferSeconds(source.getTrustRegistryClockSkewBufferSeconds());
+        target.setManagementOauthEnabled(source.getManagementOauthEnabled());
+        target.setMonitoringOauthEnabled(source.getMonitoringOauthEnabled());
         target.setHsmUser(source.getHsmUser());
         target.setHsmPassword(source.getHsmPassword());
         target.setHsmUserPin(source.getHsmUserPin());

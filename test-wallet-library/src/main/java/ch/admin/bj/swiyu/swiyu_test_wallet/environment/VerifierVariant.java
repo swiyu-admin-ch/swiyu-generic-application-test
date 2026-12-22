@@ -44,6 +44,10 @@ public enum VerifierVariant {
         config.setSurname(surname);
         config.setEnableHsm(hsm);
         configureAuditInformation(config);
+        if (requiresKeycloak()) {
+            config.setManagementOauthEnabled(null);
+            config.setMonitoringOauthEnabled(null);
+        }
         switch (this) {
             case NO_STATIC_DID -> config.setOmitStaticVerifierDid(true);
             case CACHED -> {
@@ -100,6 +104,8 @@ public enum VerifierVariant {
         target.setAuditVpTokenEnabled(source.getAuditVpTokenEnabled());
         target.setAuditCredentialSubjectDataEnabled(source.getAuditCredentialSubjectDataEnabled());
         target.setAuditCredentialEvaluationEnabled(source.getAuditCredentialEvaluationEnabled());
+        target.setManagementOauthEnabled(source.getManagementOauthEnabled());
+        target.setMonitoringOauthEnabled(source.getMonitoringOauthEnabled());
         target.setHsmUser(source.getHsmUser());
         target.setHsmPassword(source.getHsmPassword());
         target.setHsmUserPin(source.getHsmUserPin());
