@@ -4,6 +4,9 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.config.*;
 import ch.admin.bj.swiyu.swiyu_test_wallet.issuer.ServiceLocationContext;
 import ch.admin.bj.swiyu.swiyu_test_wallet.mock.MockServices;
 import ch.admin.bj.swiyu.swiyu_test_wallet.verifier.BusinessVerifier;
+import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.DPoPSupport;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.jwk.JWK;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.Network;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -56,6 +59,9 @@ public final class VerifierRuntimeFactory {
 
         final GenericContainer<?> container = createContainer(request, managementAuthConfig);
 
+        if (variant == VerifierVariant.MANAGEMENT_OAUTH) {
+            OAuthContainerConfig.trustAuthorizationServer(container, OAuthContainerConfig.VERIFIER_AUDIENCE);
+        }
         if (variant.requiresHsm()) {
             container.dependsOn(supportServices.softHsm());
         }
@@ -125,6 +131,15 @@ public final class VerifierRuntimeFactory {
             final VerifierVariant variant,
             final BusinessVerifier manager,
             final ManagementAuthConfig managementAuthConfig) {
+        if (variant == VerifierVariant.MANAGEMENT_OAUTH) {
+            final JWK dpopKey = DPoPSupport.generateKey(JWSAlgorithm.ES256);
+            final String accessToken = mockServices.authorizationServer()
+                    .accessToken(OAuthContainerConfig.VERIFIER_AUDIENCE)
+                    .boundTo(dpopKey)
+                    .build();
+            manager.useDpopToken(accessToken, dpopKey);
+            return accessToken;
+        }
         if (!variant.requiresKeycloak()) {
             return null;
         }

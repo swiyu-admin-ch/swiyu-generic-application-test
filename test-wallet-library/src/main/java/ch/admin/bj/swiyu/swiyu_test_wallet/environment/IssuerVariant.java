@@ -18,6 +18,7 @@ public enum IssuerVariant {
     ENCRYPTION("encryption", false, false, true, false, true),
     HSM("hsm", true, null, true, null, null),
     MANAGEMENT_KEYCLOAK("management_keycloak", false, null, false, false, null),
+    MANAGEMENT_OAUTH("management_oauth", false, true, false, false, null),
     MULTI_SIGNING_KEYS("multi_signing_keys", false, null, null, null, null),
     RENEWAL_SIGNING_KEYS("renewal_signing_keys", false, true, true, false, true),
     CRYPTO_AGILITY("crypto_agility", false, null, null, null, null),
@@ -87,7 +88,7 @@ public enum IssuerVariant {
         if (this == NO_REFRESH_TOKEN_ROTATION) {
             config.setAllowRefreshTokenRotation(false);
         }
-        if (requiresKeycloak()) {
+        if (requiresKeycloak() || this == MANAGEMENT_OAUTH) {
             config.setManagementOauthEnabled(null);
             config.setMonitoringOauthEnabled(null);
         }

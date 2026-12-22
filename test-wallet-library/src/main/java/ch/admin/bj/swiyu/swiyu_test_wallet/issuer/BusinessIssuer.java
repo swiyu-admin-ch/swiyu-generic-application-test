@@ -6,6 +6,7 @@ import ch.admin.bj.swiyu.gen.issuer.api.CredentialApiApi;
 import ch.admin.bj.swiyu.gen.issuer.api.StatusListApiApi;
 import ch.admin.bj.swiyu.gen.issuer.invoker.ApiClient;
 import ch.admin.bj.swiyu.gen.issuer.model.*;
+import ch.admin.bj.swiyu.swiyu_test_wallet.util.DpopAuthorizationInterceptor;
 import ch.admin.bj.swiyu.swiyu_test_wallet.util.HttpTraceInterceptor;
 import ch.admin.bj.swiyu.swiyu_test_wallet.util.JsonConverter;
 import com.nimbusds.jose.JOSEException;
@@ -13,6 +14,7 @@ import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.JWSSigner;
 import com.nimbusds.jose.crypto.ECDSASigner;
+import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import lombok.Getter;
@@ -46,6 +48,7 @@ public class BusinessIssuer {
     private StatusList statusList;
     private final IssuerConfig issuerConfig;
     private String bearerToken;
+    private DpopAuthorizationInterceptor dpopAuthorization;
     private HttpTraceInterceptor traceInterceptor;
     /** For the management calls authenticated by a signed JWT in the body: no default headers, same trace as the others. */
     private RestClient signedJwtClient;
@@ -57,6 +60,12 @@ public class BusinessIssuer {
     }
     public void useBearerToken(String token) {
         bearerToken = token;
+        configureApis();
+    }
+
+    /** Authorizes every following call with this DPoP-bound access token and a fresh proof of the key it is bound to. */
+    public void useDpopToken(final String token, final JWK dpopKey) {
+        dpopAuthorization = new DpopAuthorizationInterceptor(token, dpopKey);
         configureApis();
     }
 
@@ -371,6 +380,9 @@ public class BusinessIssuer {
 
     private void configureApis() {
         var builder = RestClient.builder();
+        if (dpopAuthorization != null) {
+            builder = builder.requestInterceptor(dpopAuthorization);
+        }
         if (traceInterceptor != null) {
             builder = builder.requestInterceptor(traceInterceptor);
         }
