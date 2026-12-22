@@ -3,6 +3,7 @@ package ch.admin.bj.swiyu.swiyu_test_wallet.registry;
 import app.getxray.xray.junit.customjunitxml.annotations.XrayTest;
 import ch.admin.bj.swiyu.swiyu_test_wallet.BaseTest;
 import ch.admin.bj.swiyu.swiyu_test_wallet.CompleteEnvironmentTestConfiguration;
+import ch.admin.bj.swiyu.swiyu_test_wallet.environment.SwiyuEnvironmentSelection;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.TestConstants;
 import ch.admin.bj.swiyu.swiyu_test_wallet.mock.tp2.Tp2TrustStatementRouteSupport;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
@@ -717,6 +718,58 @@ class Tp2MockServerContractTest extends BaseTest {
                         .retrieve()
                         .body(String.class))
                 .satisfies(exception -> assertThat(exception.getStatusCode().value()).isEqualTo(404));
+    }
+
+    @Test
+    @XrayTest(
+            key = "EIDOMNI-1193",
+            summary = "MockServer keeps global callback routes available across repeated test environment starts",
+            description = """
+                    Given a running test environment served by MockServer.
+                    When the environment is started repeatedly for successive test classes.
+                    Then MockServer resets its callback WebSocket clients instead of accumulating them, and the global
+                    status-list and TP2 routes remain servable.
+                    Spec: Unknown.
+                    """)
+    @Tag(ReportingTags.EDGE_CASE)
+    void environment_whenStartedRepeatedly_thenCallbackClientsStayBoundedAndGlobalRoutesRemainAvailable()
+            throws Exception {
+        // Given
+        final SwiyuEnvironmentSelection selection = SwiyuEnvironmentSelection.from(getClass());
+        environmentRegistry.ensureStarted(selection);
+        final int callbackClientsAfterReset = websocketCallbackClientCount();
+
+        // When
+        for (int i = 0; i < 5; i++) {
+            environmentRegistry.ensureStarted(selection);
+        }
+
+        // Then
+        assertThat(websocketCallbackClientCount())
+                .isEqualTo(callbackClientsAfterReset);
+        final String statusListPath = URI.create(String.valueOf(getCurrentStatusList().getStatusRegistryUrl()))
+                .getPath();
+        final String statusList = mockServerRestClient().get()
+                .uri(statusListPath)
+                .retrieve()
+                .body(String.class);
+        assertThat(statusList)
+                .isNotBlank();
+        final String trustStatusList = mockServerRestClient().get()
+                .uri("/api/v1/statuslist/tp2-trust-statements.jwt")
+                .retrieve()
+                .body(String.class);
+        assertThat(SignedJWT.parse(trustStatusList).getJWTClaimsSet().getIssuer())
+                .isEqualTo(trustConfig.getTrustDid());
+    }
+
+    private int websocketCallbackClientCount() {
+        final Map<String, Object> metrics = OBJECT_MAPPER.readValue(
+                mockServerClient.retrieveMetrics(),
+                new TypeReference<>() {
+                }
+        );
+        return ((Number) metrics.get("WEBSOCKET_CALLBACK_CLIENTS_COUNT")).intValue();
     }
 
     private RestClient mockServerRestClient() {
