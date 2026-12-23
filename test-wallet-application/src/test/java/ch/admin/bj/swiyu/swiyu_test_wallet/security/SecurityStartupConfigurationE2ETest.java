@@ -4,14 +4,18 @@ import app.getxray.xray.junit.customjunitxml.annotations.XrayTest;
 import ch.admin.bj.swiyu.swiyu_test_wallet.BaseTest;
 import ch.admin.bj.swiyu.swiyu_test_wallet.config.ContainerLogConfig;
 import ch.admin.bj.swiyu.swiyu_test_wallet.config.IssuerContainerConfig;
+import ch.admin.bj.swiyu.swiyu_test_wallet.config.OAuthContainerConfig;
 import ch.admin.bj.swiyu.swiyu_test_wallet.config.VerifierContainerConfig;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.IssuerVariant;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.VerifierVariant;
+import ch.admin.bj.swiyu.swiyu_test_wallet.mock.AuthorizationServer;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.AbstractWaitStrategy;
 
@@ -25,6 +29,7 @@ class SecurityStartupConfigurationE2ETest extends BaseTest {
 
     private static final String STARTED = "Started Application";
     private static final String UNKNOWN_ID = "00000000-0000-0000-0000-000000000000";
+    private static final String JWK_SET_URI = "SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWKSETURI";
 
     @Autowired
     private ContainerLogConfig containerLogConfig;
@@ -67,14 +72,53 @@ class SecurityStartupConfigurationE2ETest extends BaseTest {
         }
     }
 
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Component.class)
+    @XrayTest(
+            key = "EIDOMNI-XXX",
+            summary = "Component accepts an ES256 access token when only the JWK Set URI is configured",
+            description = """
+                    Given a Credential Issuer or a Verifier with every security default of the product, and only the JWK Set URI of
+                    its Authorization Server configured.
+                    When it starts and its Business System calls the Management API, first without a token, then with an ES256
+                    access token of this Authorization Server.
+                    Then it starts, rejects the call without a token, and accepts the ES256 token.
+                    Spec: Unknown for the algorithm of an access token. Product README, Security, JWKSETURI; EIDOMNI-1533 finding A1
+                    (ES256 instead of the RS256 default of Spring Security).
+                    """)
+    @Tag(ReportingTags.HAPPY_PATH)
+    @Tag(ReportingTags.UCI_P1_GET_JWT_FOR_ACCESSING)
+    void startup_whenOnlyJwkSetUriIsConfigured_thenEs256AccessTokenIsAccepted(final Component component) {
+        // Given
+        final String accessToken = mockServices.authorizationServer()
+                .accessToken(component.audience)
+                .build();
+        try (var service = unconfiguredService(component, null)) {
+            service.withEnv(JWK_SET_URI, AuthorizationServer.ISSUER + "/jwks");
+
+            // When
+            service.start();
+
+            // Then: an unknown resource is a 404 only once access is granted.
+            assertThat(accessWithoutToken(service, component))
+                    .as("Management API of the %s without a token", component)
+                    .endsWith("without a token answers HTTP 401");
+            assertThat(managementStatus(service, component, "Bearer " + accessToken))
+                    .as("Management API of the %s with an ES256 access token", component)
+                    .isEqualTo(404);
+        }
+    }
+
     private enum Component {
-        ISSUER("/management/api/credentials/"),
-        VERIFIER("/management/api/verifications/");
+        ISSUER("/management/api/credentials/", OAuthContainerConfig.ISSUER_AUDIENCE),
+        VERIFIER("/management/api/verifications/", OAuthContainerConfig.VERIFIER_AUDIENCE);
 
         private final String managementPath;
+        private final String audience;
 
-        Component(final String managementPath) {
+        Component(final String managementPath, final String audience) {
             this.managementPath = managementPath;
+            this.audience = audience;
         }
     }
 
@@ -83,11 +127,20 @@ class SecurityStartupConfigurationE2ETest extends BaseTest {
         if (!service.isRunning()) {
             return "service not started";
         }
-        final int status = restClient.get()
+        return "service started, GET %s without a token answers HTTP %d"
+                .formatted(component.managementPath, managementStatus(service, component, null));
+    }
+
+    private int managementStatus(final GenericContainer<?> service, final Component component, final String authorization) {
+        return restClient.get()
                 .uri("http://%s:%d%s%s".formatted(
                         service.getHost(), service.getMappedPort(8080), component.managementPath, UNKNOWN_ID))
+                .headers(headers -> {
+                    if (authorization != null) {
+                        headers.set(HttpHeaders.AUTHORIZATION, authorization);
+                    }
+                })
                 .exchange((request, response) -> response.getStatusCode().value());
-        return "service started, GET %s without a token answers HTTP %d".formatted(component.managementPath, status);
     }
 
     private GenericContainer<?> unconfiguredService(final Component component, final Boolean monitoringOauthEnabled) {
