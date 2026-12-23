@@ -19,14 +19,19 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.WalletBatchEntry;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.web.client.HttpClientErrorException;
 
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import static ch.admin.bj.swiyu.swiyu_test_wallet.util.PathSupport.toUri;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -223,6 +228,82 @@ class KeycloakManagementAuthTest extends BaseTest {
                 verifierUrl("/management/api/verifications/" + verification.getId()),
                 INVALID_BEARER_TOKEN
         );
+    }
+
+    @ParameterizedTest(name = "/actuator/{0}")
+    @MethodSource("monitoringEndpoints")
+    @XrayTest(
+            key = "EIDOMNI-XXX",
+            summary = "Monitoring endpoints require a token and never disclose a secret",
+            description = """
+                    Given a Credential Issuer and a Verifier protected by Keycloak, with the monitoring exposure of the product.
+                    When the health, info, prometheus, and env endpoints are read without a token and then with a valid one.
+                    Then they answer HTTP 401 without a token and HTTP 200 with one, the values of passwords, client secrets, and
+                    private keys are masked, and the Wallet-facing metadata stays public.
+                    Spec: RFC 6750 §3.1 for the refusal; the masking is a product security requirement.
+                    """
+    )
+    @Tag(ReportingTags.EDGE_CASE)
+    @Tag(ReportingTags.UCI_P1_GET_JWT_FOR_ACCESSING)
+    @Tag(ReportingTags.UCI_W1_EXPOSE_OPENID_WELL_KNOWN_ENDPOINTS)
+    void actuator_whenOAuthIsEnabled_thenTokenIsRequiredAndSecretsAreMasked(
+            final String endpoint,
+            final List<String> issuerContent,
+            final List<String> verifierContent) {
+        // Given
+        final String issuerActuator = issuerUrl("/actuator/" + endpoint);
+        final String verifierActuator = verifierUrl("/actuator/" + endpoint);
+
+        // Then
+        assertUnauthorizedGet(issuerActuator);
+        assertUnauthorizedGet(verifierActuator);
+
+        // When
+        final String issuerMonitoring = authorizedGet(issuerActuator, issuerManagementAccessToken);
+        final String verifierMonitoring = authorizedGet(verifierActuator, verifierManagementAccessToken);
+
+        // Then
+        assertThat(issuerMonitoring)
+                .contains(issuerContent)
+                .doesNotContain(privateKeyMaterial(issuerConfig.getIssuerAssertKeyPemString()))
+                .doesNotContain(privateKeyMaterial(issuerConfig.getIssuerAuthKeyPemString()));
+        assertThat(verifierMonitoring)
+                .contains(verifierContent)
+                .doesNotContain(privateKeyMaterial(verifierConfig.getVerifierAuthKeyPemString()));
+        assertOkGet(issuerUrl("/oid4vci/.well-known/openid-credential-issuer"));
+        assertOkGet(verifierUrl("/oid4vp/api/openid-client-metadata.json"));
+    }
+
+    /** Content that proves the endpoint was read; for env, that the secrets are present and masked. */
+    private static Stream<Arguments> monitoringEndpoints() {
+        return Stream.of(
+                Arguments.of("health", List.of("\"status\":"), List.of("\"status\":")),
+                Arguments.of("info", List.of("{"), List.of("{")),
+                Arguments.of("prometheus", List.of("jvm_memory_used_bytes"), List.of("jvm_memory_used_bytes")),
+                Arguments.of("env",
+                        List.of(masked("POSTGRES_PASSWORD"), masked("SDJWT_KEY"), masked("STATUS_LIST_KEY"),
+                                masked("SWIYU_STATUS_REGISTRY_CUSTOMER_SECRET")),
+                        List.of(masked("POSTGRES_PASSWORD"), masked("SIGNING_KEY"),
+                                masked("SWIYU_TMS_OAUTH_CLIENT_SECRET"))));
+    }
+
+    private static String masked(final String variable) {
+        return """
+                "%1$s":{"origin":"System Environment Property \\"%1$s\\"","value":"******"}""".formatted(variable);
+    }
+
+    /** The end of the key: the beginning is the same for every P-256 key, and the line breaks are escaped in JSON. */
+    private static String privateKeyMaterial(final String pem) {
+        final String key = pem.replaceAll("-----[A-Z ]+-----", "").strip();
+        return key.substring(key.length() - 40);
+    }
+
+    private String authorizedGet(final String url, final String token) {
+        return restClient.get()
+                .uri(url)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .retrieve()
+                .body(String.class);
     }
 
     private String issuerUrl(String path) {

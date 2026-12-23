@@ -29,6 +29,10 @@ public class IssuerImageConfig {
     private long trustRegistryMaxCacheTtlSeconds;
     private long trustRegistryClockSkewBufferSeconds = 60;
 
+    // The product protects both interfaces by default (opt-out). Null leaves the variable unset to exercise that default.
+    private Boolean managementOauthEnabled = false;
+    private Boolean monitoringOauthEnabled = false;
+
     private String hsmUser = "admin";
     private String hsmPassword = "password";
     private String hsmUserPin = "1234";
