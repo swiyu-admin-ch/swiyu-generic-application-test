@@ -21,6 +21,8 @@ public enum VerifierVariant {
     private static final long CACHED_TRUST_REGISTRY_MAX_CACHE_TTL_SECONDS = 3;
     private static final long CACHED_JWK_CACHE_TTL_MILLIS = 2_000;
     private static final long CACHED_TRUST_STATEMENT_CACHE_TTL_MILLIS = 3_000;
+    // Must outlive two presentations on a slow runner and the 8-second token of VerifierStatusListCacheLifecycleE2ETest.
+    private static final long STATUS_LIST_CACHE_TTL_MILLIS = 15_000;
     public static final int SHORT_LIVED_REQUEST_OBJECT_TTL_SECONDS = 2;
 
     private final String surname;
@@ -56,7 +58,7 @@ public enum VerifierVariant {
             case STATUS_LIST_CACHED -> {
                 // This product environment variable also controls the status-list cache capacity.
                 config.setTrustRegistryMaxCacheSize(CACHED_TRUST_REGISTRY_MAX_CACHE_SIZE);
-                config.setStatusListCacheTtlMillis(30_000);
+                config.setStatusListCacheTtlMillis(STATUS_LIST_CACHE_TTL_MILLIS);
             }
             case REJECT_SUSPENDED -> config.setRejectSuspendedCredentials(true);
             case MULTI_SIGNING_KEYS -> config.setMultipleSigningKeys(true);
