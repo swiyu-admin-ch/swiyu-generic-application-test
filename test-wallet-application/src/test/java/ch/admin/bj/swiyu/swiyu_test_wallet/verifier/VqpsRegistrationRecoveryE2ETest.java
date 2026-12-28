@@ -66,7 +66,6 @@ class VqpsRegistrationRecoveryE2ETest extends BaseTest {
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCV_M1C_REGISTER_VQPS_ON_THE_FLY)
     @Tag(ReportingTags.UCV_O1C_EMBED_TRUST_STATEMENTS_IN_VERIFIER_INFO)
-    @SuppressWarnings("PMD.ControlFlowInTest") // Always restore the scoped MockServer expectation.
     @Disabled("Story : EIDOMNI-1517")
     void purposeRegistration_whenTrustManagementServiceFails_thenNewRequestRegistersAndVerifiesAfterRecovery() throws Exception {
         // Given

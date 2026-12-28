@@ -88,7 +88,6 @@ class RenewalSigningKeyRotationTest extends BaseTest {
     @Tag(ReportingTags.UCI_M1_PROVIDE_METADATA_RELATED_TO_VCS)
     @Tag(ReportingTags.UCI_W1_EXPOSE_OPENID_WELL_KNOWN_ENDPOINTS)
     @Tag(ReportingTags.UCI_S1_CREATE_STATUS_LIST)
-    @SuppressWarnings("PMD.ControlFlowInTest") // Clear the test's scoped renewal expectation even if an assertion fails.
     void credentialRenewal_whenCallbackRotatesIdentity_thenTenantMetadataSwitchesToTheNewKey() throws Exception {
         // Given
         final var originalStatusList = issuerManager.getStatusList();

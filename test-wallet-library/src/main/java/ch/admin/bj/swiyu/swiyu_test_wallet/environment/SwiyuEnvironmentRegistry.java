@@ -23,7 +23,6 @@ import static ch.admin.bj.swiyu.swiyu_test_wallet.util.PathSupport.toUri;
  * outside this registry because they require explicit image identities and a transition-owned schema lifecycle.
  */
 // The registry coordinates the shared runtimes and their typed factories at this assembly boundary.
-@SuppressWarnings("PMD.CouplingBetweenObjects")
 public class SwiyuEnvironmentRegistry {
 
     private final PostgreSQLContainer<?> sharedDatabase;

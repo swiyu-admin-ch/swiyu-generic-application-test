@@ -50,7 +50,6 @@ class VerifierStatusResolutionRecoveryE2ETest extends BaseTest {
                     """)
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCV_O2C_CHECK_VC_STATUS_IN_REGISTRY)
-    @SuppressWarnings("PMD.ControlFlowInTest") // Always restore the scoped MockServer expectation.
     void statusResolution_whenRegistryTemporarilyUnavailable_thenFreshVerificationSucceedsAfterRecovery() {
         // Given
         final var list = issuerManager.createStatusList(10000, 2);

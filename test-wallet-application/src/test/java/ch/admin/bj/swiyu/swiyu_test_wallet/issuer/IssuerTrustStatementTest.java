@@ -55,7 +55,6 @@ import static org.awaitility.Awaitility.await;
 @Import(CompleteEnvironmentTestConfiguration.class)
 @UseIssuers(IssuerVariant.CACHED)
 // This E2E scenario crosses issuer, registry and signed trust-statement boundaries.
-@SuppressWarnings("PMD.CouplingBetweenObjects")
 class IssuerTrustStatementTest extends BaseTest {
 
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();

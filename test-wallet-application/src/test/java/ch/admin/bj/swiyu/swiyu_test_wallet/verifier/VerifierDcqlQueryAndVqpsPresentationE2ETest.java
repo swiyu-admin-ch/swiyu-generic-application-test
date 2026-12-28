@@ -66,7 +66,7 @@ class VerifierDcqlQueryAndVqpsPresentationE2ETest extends BaseTest {
     @Tag(ReportingTags.UCV_O2_SUBMIT_VERIFICATION_PRESENTATION)
     @Tag(ReportingTags.UCV_O2A_VERIFY_PRESENTATION_SUBMISSION_AND_SD_JWT_CREDENTIAL)
     // Restore the scoped TP2 fixture routes on all outcomes; keep the full protocol assertions explicit.
-    @SuppressWarnings({"PMD.ControlFlowInTest", "PMD.NcssCount"})
+    @SuppressWarnings("PMD.NcssCount")
     @Disabled("Story : EIDOMNI-1517")
     void verification_whenRequestObjectCarriesDcqlQueryAndVqPs_thenWalletCompletesPresentation()
             throws ParseException {

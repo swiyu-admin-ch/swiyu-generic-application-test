@@ -56,7 +56,6 @@ class CallbackDeliveryRecoveryE2ETest extends BaseTest {
                     RFC 9110 section 15.6.4 (503 Service Unavailable).
                     """)
     @Tag(ReportingTags.UCI_I1D_CREATE_WEBHOOK_STATUS_CHANGE)
-    @SuppressWarnings("PMD.ControlFlowInTest") // Always restore the scoped MockServer expectation.
     void issuerCallback_whenBusinessSinkFailsOnce_thenIssuedEventIsDeliveredAfterRecovery() {
         // Given: fail only the notification of this management entity, not other events.
         final var offer = issuerManager.createCredentialOffer(CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT);
@@ -97,7 +96,6 @@ class CallbackDeliveryRecoveryE2ETest extends BaseTest {
                     RFC 9110 section 15.6.4 (503 Service Unavailable).
                     """)
     @Tag(ReportingTags.UCV_O2E_TRIGGER_WEBHOOK_CALLBACK)
-    @SuppressWarnings("PMD.ControlFlowInTest") // Always restore the scoped MockServer expectation.
     void verifierCallback_whenBusinessSinkFailsOnce_thenVerificationEventIsDeliveredAfterRecovery() {
         // Given
         final var claims = CredentialSubjectFixtures.completeEmployeeProfile();
