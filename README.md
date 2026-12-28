@@ -273,6 +273,16 @@ per-class preparation and method order. Version regression tests retain their ex
 in `test-wallet-application/src/test/resources/junit-platform.properties` and can be overridden with the standard JUnit
 `junit.jupiter.testclass.order.default` configuration parameter when investigating an order-dependent failure.
 
+In the pull request check, the suite is split into groups that run on separate runners, because the tests of one run share
+the database and MockServer. `scripts/e2e-groups.py` keeps the order above and cuts it into groups of similar duration, so a
+new test class is always included. `scripts/e2e-class-durations.txt` only balances the groups: update it when one group
+becomes much slower than the others. To reproduce one group locally:
+
+```bash
+python3 scripts/e2e-groups.py --group 1 --groups 4 --output /tmp/e2e-group.txt
+./mvnw clean verify -Dsurefire.includesFile=/tmp/e2e-group.txt
+```
+
 MockServer routes are component-aware. DID documents, status lists, trust statements, renewal data, and callbacks are resolved by DID, status-list id, business id, or active component context rather than by a single global issuer.
 
 ### Declaring Components
