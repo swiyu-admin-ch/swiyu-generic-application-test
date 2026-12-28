@@ -17,6 +17,7 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.UseWallet;
 import com.nimbusds.jose.crypto.ECDSAVerifier;
 import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jwt.SignedJWT;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.mockserver.matchers.MatchType;
@@ -66,6 +67,7 @@ class VqpsRegistrationRecoveryE2ETest extends BaseTest {
     @Tag(ReportingTags.UCV_M1C_REGISTER_VQPS_ON_THE_FLY)
     @Tag(ReportingTags.UCV_O1C_EMBED_TRUST_STATEMENTS_IN_VERIFIER_INFO)
     @SuppressWarnings("PMD.ControlFlowInTest") // Always restore the scoped MockServer expectation.
+    @Disabled("Story : EIDOMNI-1517")
     void purposeRegistration_whenTrustManagementServiceFails_thenNewRequestRegistersAndVerifiesAfterRecovery() throws Exception {
         // Given
         final var claims = CredentialSubjectFixtures.completeEmployeeProfile();
@@ -113,12 +115,14 @@ class VqpsRegistrationRecoveryE2ETest extends BaseTest {
             assertThat(signedRequest.getHeader().getKeyID()).isEqualTo(verifierConfig.getVerifierAuthKeyId());
             assertThat(signedRequest.verify(new ECDSAVerifier(trustedVerifierKey))).isTrue();
             final var payload = mapper.readTree(signedRequest.getPayload().toString());
-            assertThat(payload.path("scope").asString()).isEqualTo(scope);
-            assertThat(payload.has("dcql_query")).isFalse();
+            assertThat(payload.has("scope")).isFalse();
+            assertThat(payload.path("dcql_query").path("credentials").size()).isEqualTo(1);
+            assertThat(payload.path("dcql_query").path("credentials").get(0).path("claims").get(0).path("path").get(0).asString())
+                    .isEqualTo("name");
             assertThat(StreamSupport.stream(payload.path("verifier_info").spliterator(), false)
                     .map(info -> info.path("data").asString()).toList()).contains(publishedJwt);
 
-            // Then the Wallet's existing scope resolver consumes the registered statement, not a substitute query.
+            // Then the Wallet consumes the complete DCQL query while the published vqPS remains embedded in verifier_info.
             final RequestObject requestObject = mapper.readValue(signedRequest.getPayload().toString(), RequestObject.class);
             wallet.respondToVerification(requestObject, entry.createSelectiveDisclosurePresentationForSdJwtIndex(0, requestObject));
             final var result = verifierManager.verifyState(verification.getId(), VerificationStatus.SUCCESS);

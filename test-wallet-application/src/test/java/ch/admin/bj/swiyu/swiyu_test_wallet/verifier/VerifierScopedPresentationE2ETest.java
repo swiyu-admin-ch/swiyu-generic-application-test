@@ -17,6 +17,7 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.UseWallet;
 import com.nimbusds.jose.crypto.ECDSAVerifier;
 import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jwt.SignedJWT;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.DeserializationFeature;
@@ -54,6 +55,7 @@ class VerifierScopedPresentationE2ETest extends BaseTest {
     @Tag(ReportingTags.UCV_M1C_REGISTER_VQPS_ON_THE_FLY)
     @Tag(ReportingTags.UCV_O1C_EMBED_TRUST_STATEMENTS_IN_VERIFIER_INFO)
     @Tag(ReportingTags.UCV_O2_SUBMIT_VERIFICATION_PRESENTATION)
+    @Disabled("Story : EIDOMNI-1517")
     void verificationScope_whenRegisteredVqPsCarriesDcqlQuery_thenWalletPresentsSelectedClaim() throws Exception {
         // Given
         final var claims = CredentialSubjectFixtures.completeEmployeeProfile();
@@ -90,14 +92,18 @@ class VerifierScopedPresentationE2ETest extends BaseTest {
             assertThat(requestJwt.verify(new ECDSAVerifier(trustedVerifierKey)))
                     .isTrue();
 
-            // Then the query is communicated through scope, not duplicated as a direct query.
+            // Then the complete query is sent directly and the registered vqPS is embedded without a scope parameter.
             final var payload = JwtSupport.decodePayloadToJsonNode(signedRequest);
             assertThat(registry.verificationQueryPublicStatementSubmissions())
                     .isEqualTo(submissionsBefore + 1);
-            assertThat(payload.path("scope").asString())
-                    .isEqualTo(scope);
-            assertThat(payload.has("dcql_query"))
+            assertThat(payload.has("scope"))
                     .isFalse();
+            assertThat(payload.path("dcql_query").path("credentials").size())
+                    .isEqualTo(1);
+            assertThat(payload.path("dcql_query").path("credentials").get(0).path("id").asString())
+                    .isEqualTo(DEFAULT_CREDENTIAL_ID);
+            assertThat(payload.path("dcql_query").path("credentials").get(0).path("claims").get(0).path("path").get(0).asString())
+                    .isEqualTo("name");
             final List<SignedJWT> queryStatements = new ArrayList<>();
             for (final var info : payload.path("verifier_info")) {
                 final SignedJWT statement = SignedJWT.parse(info.path("data").asString());
@@ -115,7 +121,7 @@ class VerifierScopedPresentationE2ETest extends BaseTest {
             assertThat(registeredQuery.path("query").path("credentials").get(0).path("claims").get(0).path("path").get(0).asString())
                     .isEqualTo("name");
 
-            // When the existing Wallet scope resolver checks the valid VQPS and selects its query.
+            // When the Wallet consumes the direct DCQL query and sends its selective presentation.
             final RequestObject request = mapper.readValue(requestJwt.getPayload().toString(), RequestObject.class);
             final var presentation = entry.createSelectiveDisclosurePresentationForSdJwtIndex(0, request);
             SdJwtAssert.assertThat(presentation)

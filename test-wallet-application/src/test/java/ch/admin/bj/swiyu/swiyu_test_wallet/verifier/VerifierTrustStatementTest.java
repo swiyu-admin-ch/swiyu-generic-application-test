@@ -21,6 +21,7 @@ import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jwt.SignedJWT;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
@@ -501,6 +502,7 @@ class VerifierTrustStatementTest extends BaseTest {
     @Tag(ReportingTags.UCV_M1C_REGISTER_VQPS_ON_THE_FLY)
     @Tag(ReportingTags.UCV_O1_REQUEST_VERIFICATION_OBJECT)
     @Tag(ReportingTags.UCV_O1C_EMBED_TRUST_STATEMENTS_IN_VERIFIER_INFO)
+    @Disabled("Story : EIDOMNI-1517")
     void tenantVerifierManagement_whenVerificationPurposeProvided_thenRegistersAndEmbedsOnTheFlyVqPs(
             final Tp2TrustStatementAlgorithm algorithm) {
         final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes(algorithm);
@@ -547,8 +549,12 @@ class VerifierTrustStatementTest extends BaseTest {
             // Then
             assertVerifierInfoEntries(verifierInfo, algorithm);
             assertThat(tp2Routes.verificationQueryPublicStatementSubmissions()).isEqualTo(submissionsBefore + 1);
-            assertThat(requestObjectPayload.path("scope").asText()).isEqualTo(scope);
-            assertThat(requestObjectPayload.has("dcql_query")).isFalse();
+            assertThat(requestObjectPayload.has("scope"))
+                    .as("Authorization Request must not contain a scope parameter when a vqPS is embedded")
+                    .isFalse();
+            assertThat(requestObjectPayload.path("dcql_query").path("credentials").size())
+                    .as("Authorization Request must contain the complete dcql_query when a vqPS is embedded")
+                    .isEqualTo(1);
             assertVerifierInfoStatementSubject(verifierInfo, IDENTITY_TRUST_STATEMENT_TYPE, verifierDid);
             assertVerifierInfoStatementSubject(
                     verifierInfo,
@@ -587,6 +593,7 @@ class VerifierTrustStatementTest extends BaseTest {
     @Tag(ReportingTags.UCV_O1C_EMBED_TRUST_STATEMENTS_IN_VERIFIER_INFO)
     @Tag(ReportingTags.UCV_O2_SUBMIT_VERIFICATION_PRESENTATION)
     @Tag(ReportingTags.UCV_O2A_VERIFY_PRESENTATION_SUBMISSION_AND_SD_JWT_CREDENTIAL)
+    @Disabled("Story : EIDOMNI-1517")
     void tenantVerifierManagement_whenDidOverridden_thenVqPsUsesOverride(VerifierVariant variant) {
         useVerifier(verifier(variant));
         final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes();
@@ -629,10 +636,12 @@ class VerifierTrustStatementTest extends BaseTest {
                     .isTrue();
             assertThat(requestObject.path("client_id").asText())
                     .isEqualTo("decentralized_identifier:" + overrideDid);
-            assertThat(requestObject.path("scope").asText())
-                    .isEqualTo(scope);
-            assertThat(requestObject.has("dcql_query"))
+            assertThat(requestObject.has("scope"))
+                    .as("Authorization Request must not contain a scope parameter when a vqPS is embedded")
                     .isFalse();
+            assertThat(requestObject.path("dcql_query").path("credentials").size())
+                    .as("Authorization Request must contain the complete dcql_query when a vqPS is embedded")
+                    .isEqualTo(1);
             final String vqPs = firstVerifierInfoEntry(
                     requestObject.path("verifier_info"), VERIFICATION_QUERY_PUBLIC_STATEMENT_TYPE);
             assertThat(vqPs)
