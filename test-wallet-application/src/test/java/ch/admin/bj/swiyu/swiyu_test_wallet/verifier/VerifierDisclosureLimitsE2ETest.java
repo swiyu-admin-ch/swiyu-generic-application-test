@@ -264,14 +264,14 @@ class VerifierDisclosureLimitsE2ETest extends BaseTest {
         NESTED_VALUE_5000(5000),
         DISCLOSURE_COUNT_OVER_LIMIT(0);
 
-        private final int nestingDepth;
+        private final int depth;
 
         DisclosureResourceExhaustion(final int nestingDepth) {
-            this.nestingDepth = nestingDepth;
+            this.depth = nestingDepth;
         }
 
         int nestingDepth() {
-            return nestingDepth;
+            return depth;
         }
     }
 }

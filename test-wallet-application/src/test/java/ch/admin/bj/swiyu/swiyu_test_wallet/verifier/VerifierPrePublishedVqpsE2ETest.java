@@ -367,16 +367,16 @@ class VerifierPrePublishedVqpsE2ETest extends BaseTest {
         EXPIRES_BEFORE_SESSION(true, "The vqPS expires before the verification session"),
         MUTUALLY_EXCLUSIVE_WITH_PURPOSE(false, "verification_purpose and vqps_jti are mutually exclusive");
 
-        private final boolean servesPublishedStatement;
+        private final boolean publishedStatementServed;
         private final String expectedDescription;
 
         InvalidPrePublishedVqpsCase(final boolean servesPublishedStatement, final String expectedDescription) {
-            this.servesPublishedStatement = servesPublishedStatement;
+            this.publishedStatementServed = servesPublishedStatement;
             this.expectedDescription = expectedDescription;
         }
 
         boolean servesPublishedStatement() {
-            return servesPublishedStatement;
+            return publishedStatementServed;
         }
 
         String expectedErrorDescription(final UUID jti) {
