@@ -17,7 +17,9 @@ permissions:
   pull-requests: write  # allow coverage comment
 
 jobs:
+  # GitHub links the existing code scanning alerts to this job id, so only the displayed name says what it does.
   docker-security-scan:
+    name: static-analysis
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -34,12 +36,9 @@ jobs:
           distribution: 'temurin'
           java-version: '25'
           cache: 'maven'
-      - name: Build & test the library with Maven
-        run: mvn --batch-mode clean verify --projects test-wallet-library
-      - name: Test the E2E scripts
-        run: |
-          python3 scripts/test-e2e-groups.py
-          python3 scripts/test-e2e-report.py
+      # CodeQL reads the generated OpenAPI clients to resolve types, but reports no findings for them.
+      - name: Generate the OpenAPI clients
+        run: mvn --batch-mode generate-sources --projects test-wallet-library
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v4
         with:
@@ -64,6 +63,24 @@ jobs:
 #          scanners: vuln,config
 #          severity: CRITICAL,HIGH
 #          exit-code: 0
+
+  library-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: '25'
+          cache: 'maven'
+      - name: Build & test the library with Maven
+        run: mvn --batch-mode clean verify --projects test-wallet-library
+      - name: Test the E2E scripts
+        run: |
+          python3 scripts/test-e2e-groups.py
+          python3 scripts/test-e2e-report.py
 
   # The groups run on separate runners because the E2E tests of one run share a database and a MockServer.
   e2e-tests:
