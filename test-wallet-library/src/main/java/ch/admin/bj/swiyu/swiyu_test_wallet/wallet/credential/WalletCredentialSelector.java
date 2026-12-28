@@ -22,15 +22,21 @@ public final class WalletCredentialSelector {
 
     public static String createPresentation(VerifiedVerificationRequest request, List<HeldCredential> inventory) {
         final var credentialQuery = singleCredentialQuery(request.dcqlQuery());
+        String rejection = "No held credential satisfies the requested type, authority and claims";
         for (final var credential : inventory) {
             if (matchesCredential(credential, credentialQuery)) {
+                final var mismatch = credential.algorithmMismatch(request.request());
+                if (mismatch.isPresent()) {
+                    rejection = mismatch.get();
+                    continue;
+                }
                 final var matching = resolveRequestedClaims(credential, credentialQuery);
                 if (matching.isPresent()) {
                     return credential.present(request.request().getClientId(), request.request().getNonce(), matching.get());
                 }
             }
         }
-        throw new IllegalStateException("No held credential satisfies the requested type, authority and claims");
+        throw new IllegalStateException(rejection);
     }
 
     private static JsonNode singleCredentialQuery(JsonNode query) {

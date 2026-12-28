@@ -14,6 +14,7 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.environment.SwiyuEnvironmentRegistry;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.VerifierHandle;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialConfigurationFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialSubjectFixtures;
+import ch.admin.bj.swiyu.swiyu_test_wallet.flows.PublishedDidKeys;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.sdjwt.SdJwtBatchAssert;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.Wallet;
@@ -85,6 +86,9 @@ class VerifierVerificationVersionRegressionTest {
                     issuer.serviceLocation(),
                     previousVerifier.serviceLocation()
             );
+            wallet.setVerifierSignerResolver(new PublishedDidKeys(
+                    wallet.getRestClient(), environmentRegistry.mockServerContainer())::verifierSigner);
+            wallet.useIssuer(issuer);
             wallet.setUseDPoP(issuer.imageConfig().isEnforceDpop());
             wallet.setUseEncryption(issuer.imageConfig().isEncryptionEnforce());
             wallet.setSignedMetadataPreferred(issuer.imageConfig().isSignedMetadata());

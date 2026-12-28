@@ -9,14 +9,12 @@ import ch.admin.bj.swiyu.gen.verifier.model.ConfigurationOverrideDto;
 import ch.admin.bj.swiyu.gen.verifier.model.RequestObject;
 import ch.admin.bj.swiyu.gen.verifier.model.VerificationStatus;
 import ch.admin.bj.swiyu.swiyu_test_wallet.BaseTest;
-import ch.admin.bj.swiyu.swiyu_test_wallet.config.ImageTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.IssuerVariant;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.UseIssuers;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.UseVerifiers;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.VerifierVariant;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialConfigurationFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialSubjectFixtures;
-import ch.admin.bj.swiyu.swiyu_test_wallet.junit.DisableIfImageTag;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.credential_response.CredentialResponseAssert;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.util.JwtSupport;
@@ -47,9 +45,6 @@ import static org.mockserver.model.HttpRequest.request;
 @UseIssuers(IssuerVariant.MULTI_SIGNING_KEYS)
 @UseVerifiers(VerifierVariant.MULTI_SIGNING_KEYS)
 @UseWallet(dpop = true, encryption = true)
-@DisableIfImageTag(issuer = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-        verifier = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-        reason = "Requires both component images with configured multiple signing identities")
 class DualSigningIdentityInteroperabilityE2ETest extends BaseTest {
 
     @Test

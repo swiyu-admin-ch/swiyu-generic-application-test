@@ -7,12 +7,10 @@ import ch.admin.bj.swiyu.gen.verifier.model.VerificationErrorResponseCode;
 import ch.admin.bj.swiyu.gen.verifier.model.VerificationStatus;
 import ch.admin.bj.swiyu.swiyu_test_wallet.BaseTest;
 import ch.admin.bj.swiyu.swiyu_test_wallet.CompleteEnvironmentTestConfiguration;
-import ch.admin.bj.swiyu.swiyu_test_wallet.config.ImageTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.IssuerVariant;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.UseIssuers;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialConfigurationFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialSubjectFixtures;
-import ch.admin.bj.swiyu.swiyu_test_wallet.junit.DisableIfImageTag;
 import ch.admin.bj.swiyu.swiyu_test_wallet.mock.tp2.Tp2TrustStatementRouteSupport;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.api_error.ApiErrorAssert;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
@@ -164,8 +162,6 @@ class StatusListValidationE2ETest extends BaseTest {
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCV_O1_REQUEST_VERIFICATION_OBJECT)
     @Tag(ReportingTags.UCV_O1C_EMBED_TRUST_STATEMENTS_IN_VERIFIER_INFO)
-    @DisableIfImageTag(verifier = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-            reason = "TP2 request-object enrichment is required")
     void verifierIdentityTrustStatement_whenStatusListInvalid_thenOmitted(final StatusListCase testCase)
             throws Exception {
         // Given: a fresh subject and URI prevent either trust or status caches hiding the substitution.
@@ -238,7 +234,6 @@ class StatusListValidationE2ETest extends BaseTest {
                     + "substitution may fail the metadata endpoint.")
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCI_W1_EXPOSE_OPENID_WELL_KNOWN_ENDPOINTS)
-    @DisableIfImageTag(issuer = {ImageTags.STABLE}, reason = "TP2 issuer metadata enrichment is required")
     void issuerIdentityTrustStatement_whenStatusListInvalid_thenOmitted(final StatusListCase testCase)
             throws Exception {
         // Given: a fresh subject and URI prevent either trust or status caches hiding the substitution.

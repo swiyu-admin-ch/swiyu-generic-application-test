@@ -3,8 +3,11 @@ package ch.admin.bj.swiyu.swiyu_test_wallet.wallet.artefact;
 import ch.admin.bj.swiyu.swiyu_test_wallet.util.ECCryptoSupport;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.Sha256Base64Url;
 import com.nimbusds.jose.*;
+import com.nimbusds.jose.crypto.ECDSASigner;
 import com.nimbusds.jose.crypto.Ed25519Signer;
+import com.nimbusds.jose.jwk.Curve;
 import com.nimbusds.jose.jwk.ECKey;
+import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.OctetKeyPair;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
@@ -51,9 +54,9 @@ public final class DpopProof {
         private String athOverride;
         private Instant issuedAt = Instant.now();
         private String jti = UUID.randomUUID().toString();
-        private KeyPair keyPair;
-        private ECKey publicJwk;
-        private OctetKeyPair ed25519Key;
+        private JWSSigner signer;
+        private JWSAlgorithm algorithm;
+        private JWK publicJwk;
 
         private Builder(final String httpMethod, final String httpUri) {
             this.htm = httpMethod;
@@ -80,7 +83,38 @@ public final class DpopProof {
 
         /** The key that signs the proof and whose public part goes in the {@code jwk} header. */
         public Builder signedWith(final KeyPair keyPair, final ECKey publicJwk) {
-            this.keyPair = keyPair;
+            return signedWith(JWSAlgorithm.ES256, ECCryptoSupport.createECDSASigner(keyPair.getPrivate()), publicJwk);
+        }
+
+        /** Use the same key pair for the signature and the public JWK in the DPoP header. */
+        public Builder signedWith(final JWK key) {
+            if (key instanceof OctetKeyPair ed) {
+                return signedWithEd25519(ed);
+            }
+            if (!(key instanceof ECKey ec) || !Curve.P_256.equals(ec.getCurve()) || !ec.isPrivate()) {
+                throw new IllegalArgumentException("A private P-256 or Ed25519 DPoP key is required");
+            }
+            try {
+                return signedWith(JWSAlgorithm.ES256, new ECDSASigner(ec), ec.toPublicJWK());
+            } catch (JOSEException e) {
+                throw new IllegalStateException("Cannot prepare the ES256 DPoP signer", e);
+            }
+        }
+
+        public Builder signedWithEd25519(final OctetKeyPair key) {
+            if (!Curve.Ed25519.equals(key.getCurve()) || !key.isPrivate()) {
+                throw new IllegalArgumentException("A private Ed25519 DPoP key is required");
+            }
+            try {
+                return signedWith(JWSAlgorithm.Ed25519, new Ed25519Signer(key), key.toPublicJWK());
+            } catch (JOSEException e) {
+                throw new IllegalStateException("Cannot prepare the Ed25519 DPoP signer", e);
+            }
+        }
+
+        private Builder signedWith(JWSAlgorithm algorithm, JWSSigner signer, JWK publicJwk) {
+            this.algorithm = algorithm;
+            this.signer = signer;
             this.publicJwk = publicJwk;
             return this;
         }
@@ -117,16 +151,9 @@ public final class DpopProof {
             return this;
         }
 
-        /** Signs with Ed25519 and puts the OKP public key in {@code jwk}: not ES256, which the Swiss profiles require. */
-        public Builder signedWithEd25519(final OctetKeyPair key) {
-            this.ed25519Key = key;
-            return this;
-        }
-
         public String build() {
             try {
-                final boolean ed25519 = ed25519Key != null;
-                final JWSHeader header = createHeader(ed25519);
+                final JWSHeader header = createHeader();
 
                 final JWTClaimsSet.Builder claims = new JWTClaimsSet.Builder()
                         .jwtID(jti)
@@ -142,9 +169,6 @@ public final class DpopProof {
                     claims.claim("ath", Sha256Base64Url.ofUsAscii(boundAccessToken));
                 }
 
-                final JWSSigner signer = ed25519
-                        ? new Ed25519Signer(ed25519Key)
-                        : ECCryptoSupport.createECDSASigner(keyPair.getPrivate());
                 final SignedJWT jwt = new SignedJWT(header, claims.build());
                 jwt.sign(signer);
                 return jwt.serialize();
@@ -153,10 +177,11 @@ public final class DpopProof {
             }
         }
 
-        private JWSHeader createHeader(final boolean ed25519) {
-            final JWSHeader.Builder header = new JWSHeader.Builder(ed25519 ? JWSAlgorithm.Ed25519 : JWSAlgorithm.ES256)
+        private JWSHeader createHeader() {
+            final JWSHeader.Builder header = new JWSHeader.Builder(algorithm)
                     .type(new JOSEObjectType(TYP))
-                    .jwk(ed25519 ? ed25519Key.toPublicJWK() : publicJwk);
+                    .customParam("profile_version", "swiss-profile-issuance:1.0.0")
+                    .jwk(publicJwk);
             if (initialKeyAttestation != null) {
                 header.customParam("key_attestation", initialKeyAttestation);
             }

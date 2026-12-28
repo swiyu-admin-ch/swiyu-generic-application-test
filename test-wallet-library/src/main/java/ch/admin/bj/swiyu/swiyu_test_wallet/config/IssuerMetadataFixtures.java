@@ -66,6 +66,52 @@ public class IssuerMetadataFixtures {
         }
     }
 
+    /** Isolated metadata advertises the configured credential signing algorithm, without changing wallet proof algorithms. */
+    public static MountableFile credentialSigningMetadata(final String algorithm) {
+        return signingMetadata(false, algorithm);
+    }
+
+    /** Separate the signing keys of the Issuer from the algorithms accepted for Wallet proofs. */
+    @SuppressWarnings("PMD.AvoidUsingOctalValues")
+    public static MountableFile signingMetadata(final boolean bothHolderKeys, final String... algorithms) {
+        try (InputStream metadata = IssuerMetadataFixtures.class.getResourceAsStream("/" + STANDARD_METADATA)) {
+            if (metadata == null) {
+                throw new IllegalStateException("Missing issuer metadata fixture: " + STANDARD_METADATA);
+            }
+            final JsonObject root;
+            try (InputStreamReader reader = new InputStreamReader(metadata, StandardCharsets.UTF_8)) {
+                root = JsonParser.parseReader(reader).getAsJsonObject();
+            }
+            final JsonArray signingAlgorithms = new JsonArray();
+            for (final String algorithm : algorithms) {
+                signingAlgorithms.add(algorithm);
+            }
+            final JsonArray proofAlgorithms = new JsonArray();
+            proofAlgorithms.add("ES256");
+            proofAlgorithms.add(ED25519);
+            for (final var entry : root.getAsJsonObject("credential_configurations_supported").asMap().values()) {
+                final var configuration = entry.getAsJsonObject();
+                configuration.add("credential_signing_alg_values_supported", signingAlgorithms.deepCopy());
+                if (bothHolderKeys) {
+                    setProofAlgorithms(configuration, proofAlgorithms);
+                }
+            }
+            final Path generatedMetadata = Files.createTempFile("issuer-credential-signing-metadata-", ".json");
+            Files.writeString(generatedMetadata, root.toString(), StandardCharsets.UTF_8);
+            generatedMetadata.toFile().deleteOnExit();
+            return MountableFile.forHostPath(generatedMetadata, 0444);
+        } catch (IOException exception) {
+            throw new IllegalStateException("Failed to build credential signing metadata", exception);
+        }
+    }
+
+    private static void setProofAlgorithms(final JsonObject configuration, final JsonArray supported) {
+        final var proofs = configuration.getAsJsonObject("proof_types_supported");
+        if (proofs != null && proofs.has("jwt")) {
+            proofs.getAsJsonObject("jwt").add("proof_signing_alg_values_supported", supported.deepCopy());
+        }
+    }
+
     /**
      * Isolated business-test metadata: two real credential types rather than two configuration IDs for one VCT.
      * The standard fixture is intentionally unchanged.

@@ -6,13 +6,11 @@ import ch.admin.bj.swiyu.gen.verifier.model.*;
 import ch.admin.bj.swiyu.swiyu_test_wallet.BaseTest;
 import ch.admin.bj.swiyu.swiyu_test_wallet.CompleteEnvironmentTestConfiguration;
 import ch.admin.bj.swiyu.swiyu_test_wallet.config.ContainerLogConfig;
-import ch.admin.bj.swiyu.swiyu_test_wallet.config.ImageTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.config.VerifierContainerConfig;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.VerifierVariant;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialConfigurationFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialSubjectFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.issuer.ServiceLocationContext;
-import ch.admin.bj.swiyu.swiyu_test_wallet.junit.DisableIfImageTag;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.api_error.ApiErrorAssert;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.request_object.RequestObjectAssert;
@@ -80,10 +78,6 @@ class VerifierPayloadEncryptionTest extends BaseTest {
     @Tag(ReportingTags.HAPPY_PATH)
     @Tag(ReportingTags.UCV_O2_SUBMIT_VERIFICATION_PRESENTATION)
     @Tag(ReportingTags.UCV_O2A_VERIFY_PRESENTATION_SUBMISSION_AND_SD_JWT_CREDENTIAL)
-    @DisableIfImageTag(
-            issuer = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-            reason = "The fix about alg in jwk keys is not yet available on disabled tags"
-    )
     void verifyDCQL_whenEncryptionRequired_thenSuccess() {
         final String expectedAlgorithm = "ECDH-ES";
         final String expectedKeyType = "EC";
@@ -203,10 +197,6 @@ class VerifierPayloadEncryptionTest extends BaseTest {
     )
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCV_O2_SUBMIT_VERIFICATION_PRESENTATION)
-    @DisableIfImageTag(
-            verifier = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-            reason = "JWE decompressed-payload limits are not available on these verifier tags"
-    )
     void directPostJwtPayloadEncryption_whenPayloadMatchesSwissProfileCapacity_thenAccepted(
             final JWESupport.PayloadEncoding encoding
     ) {
@@ -265,10 +255,6 @@ class VerifierPayloadEncryptionTest extends BaseTest {
     )
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCV_O2_SUBMIT_VERIFICATION_PRESENTATION)
-    @DisableIfImageTag(
-            verifier = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-            reason = "JWE decompressed-payload limits are not available on these verifier tags"
-    )
     void directPostJwtPayloadEncryption_whenPayloadIsBelowConfiguredLimit_thenAccepted(
             final JWESupport.PayloadEncoding encoding
     ) {
@@ -326,10 +312,6 @@ class VerifierPayloadEncryptionTest extends BaseTest {
     )
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCV_O2_SUBMIT_VERIFICATION_PRESENTATION)
-    @DisableIfImageTag(
-            verifier = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-            reason = "JWE decompressed-payload limits are not available on these verifier tags"
-    )
     void directPostJwtPayloadEncryption_whenPayloadIsAtConfiguredLimit_thenAccepted(
             final JWESupport.PayloadEncoding encoding
     ) {
@@ -387,10 +369,6 @@ class VerifierPayloadEncryptionTest extends BaseTest {
     )
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCV_O2_SUBMIT_VERIFICATION_PRESENTATION)
-    @DisableIfImageTag(
-            verifier = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-            reason = "JWE decompressed-payload limits are not available on these verifier tags"
-    )
     void directPostJwtPayloadEncryption_whenPayloadIsAboveLimit_thenRejectedWithoutSideEffects(
             final JWESupport.PayloadEncoding encoding
     ) {
@@ -412,10 +390,6 @@ class VerifierPayloadEncryptionTest extends BaseTest {
     )
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCV_O2_SUBMIT_VERIFICATION_PRESENTATION)
-    @DisableIfImageTag(
-            verifier = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-            reason = "JWE and HTTP payload limits are not available on these verifier tags"
-    )
     void directPostJwtPayloadEncryption_whenCiphertextExceedsLimit_thenRejectedWithoutSideEffects()
             throws ParseException {
         // Given: only the ciphertext limit is exceeded; HTTP and decompressed sizes remain within their limits.
@@ -612,10 +586,6 @@ class VerifierPayloadEncryptionTest extends BaseTest {
     )
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCV_O2_SUBMIT_VERIFICATION_PRESENTATION)
-    @DisableIfImageTag(
-            issuer = {ImageTags.STABLE},
-            reason = "The stable tag is not yet ready with batch issuance."
-    )
     void rejectDCQLPresentation_whenWalletSendsUnencryptedAndEncryptionRequired_thenRejected() {
         // Given
         final Map<String, Object> subjectClaims = CredentialSubjectFixtures.completeEmployeeProfile();
@@ -662,10 +632,6 @@ class VerifierPayloadEncryptionTest extends BaseTest {
     )
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCV_O2_SUBMIT_VERIFICATION_PRESENTATION)
-    @DisableIfImageTag(
-            issuer = {ImageTags.STABLE},
-            reason = "The stable tag is not yet ready with batch issuance."
-    )
     void rejectDCQLPresentation_whenWalletEncryptsWithWrongKey_thenRejected() throws JOSEException {
         // Given
         final Map<String, Object> subjectClaims = CredentialSubjectFixtures.completeEmployeeProfile();

@@ -5,10 +5,8 @@ import ch.admin.bj.swiyu.gen.issuer.model.CredentialStatusType;
 import ch.admin.bj.swiyu.gen.issuer.model.CredentialWithDeeplinkResponse;
 import ch.admin.bj.swiyu.swiyu_test_wallet.BaseTest;
 import ch.admin.bj.swiyu.swiyu_test_wallet.CompleteEnvironmentTestConfiguration;
-import ch.admin.bj.swiyu.swiyu_test_wallet.config.ImageTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialConfigurationFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialSubjectFixtures;
-import ch.admin.bj.swiyu.swiyu_test_wallet.junit.DisableIfImageTag;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.api_error.ApiErrorAssert;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.util.ECCryptoSupport;
@@ -39,10 +37,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 @SpringBootTest
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @Import(CompleteEnvironmentTestConfiguration.class)
-@DisableIfImageTag(
-        issuer = {ImageTags.STABLE, ImageTags.RC},
-        reason = "This feature is not available yet"
-)
 class IssuerKeyAttestationValidationTest extends BaseTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -105,8 +99,10 @@ class IssuerKeyAttestationValidationTest extends BaseTest {
         ApiErrorAssert.assertThat(exception)
                 .hasStatus(400)
                 .hasError("invalid_proof");
-        assertThat(exception.getResponseBodyAsString())
-                .contains(deviation.errorDescription());
+        for (final String expectedFragment : deviation.errorDescriptionFragments()) {
+            assertThat(exception.getResponseBodyAsString())
+                    .contains(expectedFragment);
+        }
         assertThat(issuerManager.getStatusById(offer.getManagementId()).getStatus())
                 .as("A rejected key attestation must not issue a credential")
                 .isEqualTo(stateBefore);
@@ -116,46 +112,46 @@ class IssuerKeyAttestationValidationTest extends BaseTest {
         /** Deviation: no key_attestation, although the configuration requires an iso_18045_high one. */
         MISSING_WHERE_HIGH_IS_REQUIRED(
                 CredentialConfigurationFixtures.UNIVERSITY_EXAMPLE_HIGH_KEY_ATTESTATION_REQUIRED_SD_JWT,
-                "Attestation was not provided!",
+                List.of("Attestation was not provided!"),
                 attestation -> null
         ),
         /** Deviation: no key_attestation, although the configuration requires one of any level. */
         MISSING_WHERE_ANY_IS_REQUIRED(
                 CredentialConfigurationFixtures.UNIVERSITY_EXAMPLE_ANY_KEY_ATTESTATION_REQUIRED_SD_JWT,
-                "Attestation was not provided!",
+                List.of("Attestation was not provided!"),
                 attestation -> null
         ),
         /** Deviation: key_storage is iso_18045_enhanced-basic, below the iso_18045_high the configuration requires. */
         ENHANCED_BASIC_WHERE_HIGH_IS_REQUIRED(
                 CredentialConfigurationFixtures.UNIVERSITY_EXAMPLE_HIGH_KEY_ATTESTATION_REQUIRED_SD_JWT,
-                "Key attestation was invalid or not matching the attack resistance for the credential!",
+                List.of("Key attestation was invalid or not matching the attack resistance for the credential!"),
                 attestation -> attestation.withKeyStorage(KeyAttestation.LEVEL_ENHANCED_BASIC).build()
         ),
         /** Deviation: attested_keys holds another key than the one that signs the key proof. */
         PROOF_KEY_NOT_ATTESTED(
                 CredentialConfigurationFixtures.UNIVERSITY_EXAMPLE_HIGH_KEY_ATTESTATION_REQUIRED_SD_JWT,
-                "Proof key does not match any key listed in the attestation's attested_keys",
+                List.of("Proof key does not match any key listed in the attestation's attested_keys"),
                 attestation -> attestation.withAttestedKey(ECCryptoSupport.toPublicJwk(
                         ECCryptoSupport.generateECKeyPair().getPublic(), "unrelated-key")).build()
         ),
         /** Deviation: exp is in the past. */
         EXPIRED(
                 CredentialConfigurationFixtures.UNIVERSITY_EXAMPLE_HIGH_KEY_ATTESTATION_REQUIRED_SD_JWT,
-                "Attestation has been rejected! Bad Attestation JWT - Expired JWT",
+                List.of("Attestation has been rejected! Bad Attestation JWT -", "Expired JWT"),
                 attestation -> attestation.withExpiration(Instant.now().minus(ALREADY_EXPIRED)).build()
         );
 
         private final String configurationId;
-        private final String expectedDescription;
+        private final List<String> expectedDescriptionFragments;
         private final Function<KeyAttestation.Builder, String> deviation;
 
         AttestationDeviation(
                 final String credentialConfigurationId,
-                final String errorDescription,
+                final List<String> errorDescriptionFragments,
                 final Function<KeyAttestation.Builder, String> deviation
         ) {
             this.configurationId = credentialConfigurationId;
-            this.expectedDescription = errorDescription;
+            this.expectedDescriptionFragments = List.copyOf(errorDescriptionFragments);
             this.deviation = deviation;
         }
 
@@ -163,8 +159,8 @@ class IssuerKeyAttestationValidationTest extends BaseTest {
             return configurationId;
         }
 
-        String errorDescription() {
-            return expectedDescription;
+        List<String> errorDescriptionFragments() {
+            return expectedDescriptionFragments;
         }
 
         /** The key_attestation header value, or {@code null} to send the proof without one. */

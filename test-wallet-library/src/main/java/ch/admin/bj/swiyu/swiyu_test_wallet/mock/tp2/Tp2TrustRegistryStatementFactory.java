@@ -23,7 +23,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.*;
 
 // Each statement type has its own focused builder; aggregate metrics reflect the fixture catalog.
-@SuppressWarnings("PMD.CyclomaticComplexity")
+@SuppressWarnings({"PMD.CyclomaticComplexity", "PMD.CouplingBetweenObjects"})
 final class Tp2TrustRegistryStatementFactory {
 
     static final String TP2_PROFILE_VERSION = "swiss-profile-trust:1.0.0";
@@ -51,6 +51,7 @@ final class Tp2TrustRegistryStatementFactory {
     private final TrustConfig trustConfig;
     private final VerifierConfig verifierConfig;
     private final Tp2TrustStatementAlgorithm signatureAlgorithm;
+    private String statusListLocation = TP2_STATUS_LIST_URI;
     private final Map<String, PublishedVerificationQueryPublicStatement> publishedVerificationQueryPublicStatements =
             new HashMap<>();
 
@@ -260,15 +261,19 @@ final class Tp2TrustRegistryStatementFactory {
     }
 
     String buildProtectedIssuanceTrustListStatement(String jti) {
+        return buildProtectedIssuanceTrustListStatement(jti, Duration.ofHours(1), PROTECTED_VCT_VALUES);
+    }
+
+    String buildProtectedIssuanceTrustListStatement(String jti, Duration lifetime, List<String> vctValues) {
         SignedJWT statement = new AccessiblePiTlsBuilder()
                 .withTrustRegistryMetadata(
                         trustKeyId(),
                         issuedAt(),
-                        expiresAt()
+                        expiresAt(lifetime)
                 )
                 .withStatus(0, trustStatusListUri())
                 .withJti(jti)
-                .withVctValues(PROTECTED_VCT_VALUES)
+                .withVctValues(vctValues)
                 .build();
 
         return sign(statement);
@@ -282,6 +287,10 @@ final class Tp2TrustRegistryStatementFactory {
         return buildProtectedIssuanceTrustListStatement(protectedIssuanceTrustListJti());
     }
 
+    String buildProtectedIssuanceTrustList(Duration lifetime, List<String> vctValues) {
+        return buildProtectedIssuanceTrustListStatement(UUID.randomUUID().toString(), lifetime, vctValues);
+    }
+
     String buildNonComplianceTrustList() {
         SignedJWT statement = new AccessibleNcTlsBuilder()
                 .withTrustRegistryMetadata(
@@ -290,6 +299,7 @@ final class Tp2TrustRegistryStatementFactory {
                         expiresAt()
                 )
                 .withStatus(0, trustStatusListUri())
+                .withJti(UUID.randomUUID().toString())
                 .addNonCompliantActor(
                         new NcTlsBuilder.NonCompliantActorBuilder(
                                 TP2_BAD_ACTOR_SUBJECT,
@@ -319,6 +329,35 @@ final class Tp2TrustRegistryStatementFactory {
         return sign(statement);
     }
 
+    String buildNonComplianceTrustList(Duration lifetime, List<String> nonCompliantActorDids) {
+        NcTlsBuilder builder = new AccessibleNcTlsBuilder()
+                .withTrustRegistryMetadata(
+                        trustKeyId(),
+                        issuedAt(),
+                        expiresAt(lifetime)
+                )
+                .withStatus(0, trustStatusListUri())
+                .withJti(UUID.randomUUID().toString());
+        for (String actorDid : nonCompliantActorDids) {
+            builder.addNonCompliantActor(nonCompliantActor(actorDid));
+        }
+
+        return sign(builder.build());
+    }
+
+    private NcTlsBuilder.NonCompliantActor nonCompliantActor(String actorDid) {
+        return new NcTlsBuilder.NonCompliantActorBuilder(
+                actorDid,
+                "2025-01-13T07:13:00Z",
+                "Mock non-compliant actor entry used by application tests.")
+                .addReason("de", "Mock non-compliant actor entry used by application tests. (DE)")
+                .addReason("en", "Mock non-compliant actor entry used by application tests. (EN)")
+                .addReason("fr-CH", "Mock non-compliant actor entry used by application tests. (FR)")
+                .addReason("it-CH", "Mock non-compliant actor entry used by application tests. (IT)")
+                .addReason("rm-CH", "Mock non-compliant actor entry used by application tests. (RM)")
+                .build();
+    }
+
     String buildTrustStatusListJwt() {
         return createSignedJwt(
                 STATUS_LIST_TYPE,
@@ -328,11 +367,11 @@ final class Tp2TrustRegistryStatementFactory {
                         .issueTime(Date.from(issuedAt()))
                         .expirationTime(Date.from(expiresAt()))
                         .claim("status_list", Map.of(
-                                "bits", "2",
+                                "bits", 2,
                                 "lst", TP2_STATUS_LIST_BITS
                         ))
                         .build(),
-                false
+                "swiss-profile-vc:1.0.0"
         );
     }
 
@@ -392,15 +431,19 @@ final class Tp2TrustRegistryStatementFactory {
         return Instant.now().minus(ISSUED_AT_CLOCK_SKEW_CUSHION).truncatedTo(ChronoUnit.SECONDS);
     }
 
+    void isolateStatusList() {
+        statusListLocation = TP2_STATUS_LIST_URI.replace(".jwt", "-" + UUID.randomUUID() + ".jwt");
+    }
+
     String trustStatusListPath() {
         return URI.create(trustStatusListUri()).getPath();
     }
 
     private String trustStatusListUri() {
         if (signatureAlgorithm == Tp2TrustStatementAlgorithm.ES256) {
-            return TP2_STATUS_LIST_URI;
+            return statusListLocation;
         }
-        return TP2_STATUS_LIST_URI.replace(
+        return statusListLocation.replace(
                 ".jwt",
                 "-" + signatureAlgorithm.name().toLowerCase(Locale.ROOT) + ".jwt"
         );
@@ -440,7 +483,7 @@ final class Tp2TrustRegistryStatementFactory {
             claimsBuilder.jwtID(jti);
         }
         claims.forEach(claimsBuilder::claim);
-        return createSignedJwt(VQPS_TYPE, claimsBuilder.build(), true);
+        return createSignedJwt(VQPS_TYPE, claimsBuilder.build(), TP2_PROFILE_VERSION);
     }
 
     private Map<String, Object> verificationRequest(String scope, Map<String, Object> query) {
@@ -624,14 +667,12 @@ final class Tp2TrustRegistryStatementFactory {
         }
     }
 
-    private String createSignedJwt(String type, JWTClaimsSet claimsSet, boolean includeProfileVersion) {
+    private String createSignedJwt(String type, JWTClaimsSet claimsSet, String profileVersion) {
         try {
             final JWSHeader.Builder headerBuilder = new JWSHeader.Builder(jwsAlgorithm())
                     .keyID(trustKeyId())
-                    .type(new JOSEObjectType(type));
-            if (includeProfileVersion) {
-                headerBuilder.customParam("profile_version", TP2_PROFILE_VERSION);
-            }
+                    .type(new JOSEObjectType(type))
+                    .customParam("profile_version", profileVersion);
 
             SignedJWT statement = new SignedJWT(headerBuilder.build(), claimsSet);
             statement.sign(trustSigner());

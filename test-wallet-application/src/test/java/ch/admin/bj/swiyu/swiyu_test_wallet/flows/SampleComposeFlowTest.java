@@ -18,6 +18,9 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.sdjwt.SdJwtAssert;
 import ch.admin.bj.swiyu.swiyu_test_wallet.verifier.BusinessVerifier;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.Wallet;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.WalletProfile;
+import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.TrustedWalletSigner;
+import ch.admin.eid.did_sidekicks.DidSidekicksException;
+import ch.admin.eid.didresolver.DidResolveException;
 import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
@@ -30,6 +33,7 @@ import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.text.ParseException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -62,18 +66,13 @@ class SampleComposeFlowTest {
         final var issuer = new BusinessIssuer(IssuerConfig.builder().issuerServiceUrl(issuerUrl.toString()).build());
         final var verifier = new BusinessVerifier(verifierUrl.toString());
         final var wallet = new Wallet(walletHttpClient(), location(issuerUrl), location(verifierUrl));
-        wallet.setProfile(WalletProfile.swiss());
         final Map<String, Object> claims = Map.of("given_name", "Sample", "family_name", "Test", "birth_date", "1990-01-01");
         final boolean live = Boolean.getBoolean("sample.live");
         final boolean trusted = Boolean.getBoolean("sample.trusted");
-        final var trust = trusted ? new SampleTrustChecks() : null;
+        wallet.setProfile(WalletProfile.swiss().withSignedMetadataPreferred(trusted));
+        final var trust = live ? new SampleTrustChecks() : null;
         final String verifierDid = System.getProperty("sample.verifier.did");
-        if (trusted) {
-            assertThat(live).isTrue();
-            final var signer = trust.signer(issuerDid, System.getProperty("sample.issuer.key.id"));
-            wallet.setTrustedIssuerMetadataSigner(signer);
-            wallet.setTrustedCredentialSigner(signer);
-        }
+        configureSigningKeys(wallet, issuerDid, trust, trusted);
         final List<String> statusLists = live ? List.of(sandboxStatusList(issuer).getStatusRegistryUrl()) : List.of();
 
         // When the Wallet collects the Credential Offer
@@ -88,7 +87,10 @@ class SampleComposeFlowTest {
 
         log.info("[OID4VCI] Wallet opens the offer, discovers metadata and exchanges the Pre-Authorized Code using DPoP");
         final var issuance = wallet.receiveOfferAndCollectToken(URI.create(offer.getOfferDeeplink()), 1);
+        assertThat(issuance.getToken().getTokenType())
+                .isEqualTo("DPoP");
         if (trusted) {
+            log.info("[OID4VCI] Wallet verified the signed Issuer and Authorization Server metadata");
             trust.verifyIdentity(issuance.getIssuerMetadata().getCredentialIssuerIdentityTrustStatement(), issuerDid);
             log.info("[OID4VCI] Issuer Identity Trust Statement signature, subject and status are VALID");
         }
@@ -132,15 +134,12 @@ class SampleComposeFlowTest {
         log.info("[OID4VP] Business Verifier reads PENDING");
 
         log.info("[OID4VP] Wallet opens the verification link and fetches the signed Request Object");
-        final RequestObject request;
+        final var request = fetchVerifiedRequest(wallet, verification.getVerificationDeeplink(), trust, verifierDid);
+        log.info("[OID4VP] Wallet verified the Request Object signature and Verifier client_id");
         if (trusted) {
-            final var signer = trust.signer(verifierDid, System.getProperty("sample.verifier.key.id"));
-            request = wallet.getVerifiedVerificationRequest(verification.getVerificationDeeplink(), signer).request();
             wallet.setTrustConfig(trust.verifyVerifierStatements(request, verifierDid, scope));
             log.info("[OID4VP] Verifier Identity Trust Statement signature, subject and status are VALID");
             log.info("[OID4VP] Real vqPS signature, scope and registry publication are VALID");
-        } else {
-            request = wallet.getVerificationRequestObject(verification.getVerificationDeeplink());
         }
         log.info("[OID4VP] Wallet sends an encrypted presentation of the collected credential with key binding");
         final var presentation = issuance.createSelectiveDisclosurePresentationForSdJwtIndex(0, request);
@@ -164,6 +163,35 @@ class SampleComposeFlowTest {
             });
             log.info("[OID4VP] Business Verifier confirms TRUST_PROTOCOL_2_0 and isTrusted=true without allowlist");
         }
+    }
+
+    private void configureSigningKeys(Wallet wallet, String issuerDid, SampleTrustChecks trust, boolean trusted)
+            throws DidResolveException, DidSidekicksException, ParseException, IOException, InterruptedException {
+        final String keyId = System.getProperty("sample.issuer.key.id");
+        assertThat(keyId).startsWith(issuerDid + "#");
+        final TrustedWalletSigner issuerSigner;
+        if (trust != null) {
+            issuerSigner = trust.signer(issuerDid, keyId);
+        } else {
+            final var registry = URI.create(System.getProperty("sample.registry.url"));
+            final var keys = new PublishedDidKeys(wallet.getRestClient(), registry);
+            issuerSigner = new TrustedWalletSigner(keyId, keys.resolve(keyId, "assertionMethod"));
+            wallet.setVerifierSignerResolver(keys::verifierSigner);
+        }
+        wallet.setTrustedCredentialSigner(issuerSigner);
+        if (trusted) {
+            assertThat(trust).isNotNull();
+            wallet.setTrustedIssuerMetadataSigner(issuerSigner);
+        }
+    }
+
+    private RequestObject fetchVerifiedRequest(Wallet wallet, String deeplink, SampleTrustChecks trust, String verifierDid)
+            throws DidResolveException, DidSidekicksException, ParseException, IOException, InterruptedException {
+        if (trust == null) {
+            return wallet.getVerificationRequestObject(deeplink);
+        }
+        final var signer = trust.verifierSigner(verifierDid, System.getProperty("sample.verifier.key.id"));
+        return wallet.getVerifiedVerificationRequest(deeplink, signer).request();
     }
 
     /** Reuse the status list and its indexes from the persisted local Issuer database. */

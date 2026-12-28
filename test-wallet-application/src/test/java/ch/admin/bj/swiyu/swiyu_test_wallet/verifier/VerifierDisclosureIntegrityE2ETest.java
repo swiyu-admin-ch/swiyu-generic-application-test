@@ -67,8 +67,7 @@ class VerifierDisclosureIntegrityE2ETest extends BaseTest {
         final HeldCredential issued = batchEntry.heldCredential(0);
         final HeldCredential forged = new HeldCredential(
                 forgery.apply(SdJwtCredential.parse(issued.sdJwt())).serialize(),
-                issued.holderKey(),
-                issued.holderPublicKey()
+                issued.holderKey()
         );
 
         final ManagementResponse verification = verifierManager.verificationRequest()

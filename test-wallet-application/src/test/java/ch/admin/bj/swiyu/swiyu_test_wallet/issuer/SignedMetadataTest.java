@@ -5,11 +5,9 @@ import ch.admin.bj.swiyu.gen.issuer.model.CredentialWithDeeplinkResponse;
 import ch.admin.bj.swiyu.gen.issuer.model.IssuerMetadata;
 import ch.admin.bj.swiyu.swiyu_test_wallet.BaseTest;
 import ch.admin.bj.swiyu.swiyu_test_wallet.CompleteEnvironmentTestConfiguration;
-import ch.admin.bj.swiyu.swiyu_test_wallet.config.ImageTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.IssuerVariant;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.UseIssuers;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.TestConstants;
-import ch.admin.bj.swiyu.swiyu_test_wallet.junit.DisableIfImageTag;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.util.SwiyuDeeplink;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.WalletBatchEntry;
@@ -66,10 +64,6 @@ class SignedMetadataTest extends BaseTest {
     @Tag(ReportingTags.HAPPY_PATH)
     @Tag(ReportingTags.UCI_M1_PROVIDE_METADATA_RELATED_TO_VCS)
     @Tag(ReportingTags.UCI_W1_EXPOSE_OPENID_WELL_KNOWN_ENDPOINTS)
-    @DisableIfImageTag(
-            issuer = {ImageTags.STABLE},
-            reason = "This feature is not available yet"
-    )
     void shouldSuccessfullyValidateSignedMetadata() {
         var walletEntry = wallet.createWalletBatchEntry();
         final CredentialWithDeeplinkResponse response = issuerManager.createCredentialOffer("bound_example_sd_jwt");
@@ -121,10 +115,6 @@ class SignedMetadataTest extends BaseTest {
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCI_M1_PROVIDE_METADATA_RELATED_TO_VCS)
     @Tag(ReportingTags.UCI_W1_EXPOSE_OPENID_WELL_KNOWN_ENDPOINTS)
-    @DisableIfImageTag(
-            issuer = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-            reason = "Fix not available yet"
-    )
     void signedMetadata_whenAcceptHeaderVaries_thenIssuerChoosesCorrectRepresentation(
             String acceptHeader,
             MediaType expectedContentType,
@@ -160,10 +150,6 @@ class SignedMetadataTest extends BaseTest {
     @Tag(ReportingTags.HAPPY_PATH)
     @Tag(ReportingTags.UCI_M1_PROVIDE_METADATA_RELATED_TO_VCS)
     @Tag(ReportingTags.UCI_W1_EXPOSE_OPENID_WELL_KNOWN_ENDPOINTS)
-    @DisableIfImageTag(
-            issuer = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING, ImageTags.DEV},
-            reason = "Global signed issuer metadata is introduced by EIDOMNI-1011 and is not available on these image tags yet."
-    )
     void signedMetadata_whenGlobalIssuerMetadataRequestedWithJwtAcceptHeader_thenReturnsSignedMetadataWithoutTenantId()
             throws ParseException {
         final URI metadataUri = createGlobalWellKnownUri("/.well-known/openid-credential-issuer");
@@ -248,10 +234,6 @@ class SignedMetadataTest extends BaseTest {
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCI_M1_PROVIDE_METADATA_RELATED_TO_VCS)
     @Tag(ReportingTags.UCI_W1_EXPOSE_OPENID_WELL_KNOWN_ENDPOINTS)
-    @DisableIfImageTag(
-            issuer = {ImageTags.STABLE},
-            reason = "This feature is not available yet"
-    )
     void verifierHasSignedMetadata_walletGetSignedMetadataOfNotFoundTenantId_thenRejected() {
         final WalletBatchEntry walletEntry = wallet.createWalletBatchEntry();
         final CredentialWithDeeplinkResponse response = issuerManager.createCredentialOffer("bound_example_sd_jwt");

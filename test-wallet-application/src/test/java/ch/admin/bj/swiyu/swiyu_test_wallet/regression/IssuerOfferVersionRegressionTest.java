@@ -374,6 +374,7 @@ class IssuerOfferVersionRegressionTest {
 
     private Wallet latestWalletFor(final IssuerHandle issuer) {
         final Wallet wallet = new Wallet(RestClient.builder().build(), issuer.serviceLocation(), null);
+        wallet.useIssuer(issuer);
         wallet.setUseDPoP(issuer.imageConfig().isEnforceDpop());
         wallet.setUseEncryption(issuer.imageConfig().isEncryptionEnforce());
         wallet.setSignedMetadataPreferred(issuer.imageConfig().isSignedMetadata());

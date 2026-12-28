@@ -3,7 +3,7 @@ package ch.admin.bj.swiyu.swiyu_test_wallet.wallet.artefact;
 import ch.admin.bj.swiyu.swiyu_test_wallet.util.ECCryptoSupport;
 import com.nimbusds.jose.*;
 import com.nimbusds.jose.crypto.Ed25519Signer;
-import com.nimbusds.jose.jwk.ECKey;
+import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.OctetKeyPair;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
@@ -41,13 +41,13 @@ public final class KeyAttestation {
     }
 
     /** @param attestedKey the public holder key the attestation vouches for */
-    public static Builder forKey(final ECKey attestedKey, final String cNonce) {
+    public static Builder forKey(final JWK attestedKey, final String cNonce) {
         return new Builder(attestedKey, cNonce);
     }
 
     public static final class Builder {
 
-        private ECKey attestedKey;
+        private JWK attestedKey;
         private String keyStorage = LEVEL_HIGH;
         private Instant issuedAt = Instant.now();
         private Instant expiresAt = issuedAt.plus(LIFETIME);
@@ -57,7 +57,7 @@ public final class KeyAttestation {
         private String issuer;
         private final String nonce;
 
-        private Builder(final ECKey attestedKey, final String cNonce) {
+        private Builder(final JWK attestedKey, final String cNonce) {
             this.attestedKey = attestedKey;
             this.nonce = cNonce;
         }
@@ -90,7 +90,7 @@ public final class KeyAttestation {
         // ---- Deliberate deviations: each breaks one requirement ----
 
         /** {@code attested_keys} holds another key than the one the key proof is signed with (OID4VCI Appendix D.1, F.1). */
-        public Builder withAttestedKey(final ECKey otherKey) {
+        public Builder withAttestedKey(final JWK otherKey) {
             this.attestedKey = otherKey;
             return this;
         }

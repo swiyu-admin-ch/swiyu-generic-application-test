@@ -9,21 +9,27 @@ import ch.admin.bj.swiyu.gen.verifier.model.VerificationStatus;
 import ch.admin.bj.swiyu.swiyu_test_wallet.BaseTest;
 import ch.admin.bj.swiyu.swiyu_test_wallet.CompleteEnvironmentTestConfiguration;
 import ch.admin.bj.swiyu.swiyu_test_wallet.config.ContainerLogConfig;
+import ch.admin.bj.swiyu.swiyu_test_wallet.config.TrustConfig;
 import ch.admin.bj.swiyu.swiyu_test_wallet.config.VerifierContainerConfig;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.VerifierVariant;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialConfigurationFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.issuer.ServiceLocationContext;
+import ch.admin.bj.swiyu.swiyu_test_wallet.mock.tp2.Tp2TrustConfigFactory;
+import ch.admin.bj.swiyu.swiyu_test_wallet.mock.tp2.Tp2TrustStatementAlgorithm;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.api_error.ApiErrorAssert;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.WalletBatchEntry;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.testcontainers.containers.GenericContainer;
 
+import java.net.URI;
 import java.util.UUID;
 
 import static ch.admin.bj.swiyu.swiyu_test_wallet.test_support.verification_result.VerificationFailureAssert.assertIssuerUntrusted;
@@ -40,7 +46,8 @@ class TrustAnchorVerificationTest extends BaseTest {
     @Autowired
     private ContainerLogConfig containerLogConfig;
 
-    @Test
+    @ParameterizedTest(name = "Trust Anchor {0}")
+    @EnumSource(value = Tp2TrustStatementAlgorithm.class, names = {"ES256", "ED25519"})
     @XrayTest(
             key = "EIDOMNI-195",
             summary = "Successful verification through a valid Trust Anchor",
@@ -54,14 +61,17 @@ class TrustAnchorVerificationTest extends BaseTest {
     @Tag(ReportingTags.UCV_O2_SUBMIT_VERIFICATION_PRESENTATION)
     @Tag(ReportingTags.UCV_O2A_VERIFY_PRESENTATION_SUBMISSION_AND_SD_JWT_CREDENTIAL)
     @Tag(ReportingTags.UCV_O2F_VALIDATE_ISSUER_VIA_TRUST_REGISTRY_TP2_VERIFIER_VIEW)
-    void verificationWithValidTrustAnchor_thenSuccess() {
+    void verificationWithValidTrustAnchor_thenSuccess(final Tp2TrustStatementAlgorithm algorithm) {
         // Given
         final CredentialWithDeeplinkResponse response = issuerManager.createCredentialOffer(CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT);
         final WalletBatchEntry batchEntry = wallet.collectOffer(toUri(response.getOfferDeeplink()));
         assertThat(batchEntry.getCredentialOffer()).isNotNull();
 
         // TP2 takes its trust anchor from the Verifier environment, not from the management request.
-        try (final GenericContainer<?> trustedVerifierContainer = createVerifierWithTrustAnchor(trustConfig.getTrustDid())) {
+        final var anchor = trustAnchor(algorithm);
+        try (final GenericContainer<?> trustedVerifierContainer = createVerifierWithTrustAnchor(anchor.getTrustDid())) {
+            mockServices.replaceDidLog(anchor.getTrustDid(), anchor.getTrustDidLog());
+            mockServices.registerTp2Routes(mockServerClient, issuerConfig, verifierConfig, anchor);
             trustedVerifierContainer.start();
             final BusinessVerifier trustedVerifier = new BusinessVerifier("http://%s:%d".formatted(
                     trustedVerifierContainer.getHost(), trustedVerifierContainer.getMappedPort(8080)));
@@ -94,6 +104,7 @@ class TrustAnchorVerificationTest extends BaseTest {
                     });
         } finally {
             wallet.useVerifier(currentVerifier);
+            mockServices.registerTp2Routes(mockServerClient, issuerConfig, verifierConfig, trustConfig);
         }
     }
 
@@ -164,5 +175,11 @@ class TrustAnchorVerificationTest extends BaseTest {
         } finally {
             wallet.useVerifier(currentVerifier);
         }
+    }
+
+    private TrustConfig trustAnchor(final Tp2TrustStatementAlgorithm algorithm) {
+        return algorithm == Tp2TrustStatementAlgorithm.ES256 ? trustConfig
+                : Tp2TrustConfigFactory.createEd25519TrustConfig(
+                        URI.create("https://mockserver:1080/api/v1/did/" + UUID.randomUUID()));
     }
 }

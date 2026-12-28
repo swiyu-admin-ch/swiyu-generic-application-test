@@ -8,7 +8,6 @@ import lombok.Data;
 
 import java.net.URI;
 import java.security.KeyPair;
-import java.security.interfaces.ECPublicKey;
 import java.util.List;
 import java.util.UUID;
 
@@ -51,7 +50,14 @@ public class IssuerConfig {
             authKeys = generateEC256KeyPair();
         }
 
-        var didLog = createDidLog((ECPublicKey) authKeys.getPublic(), (ECPublicKey) assertKeys.getPublic(), identifierRegistryUrl);
+        return createIssuerConfig(identifierRegistryUrl, authKeys, assertKeys);
+    }
+
+    public static IssuerConfig createIssuerConfig(final URI identifierRegistryUrl,
+                                                  final KeyPair authKeys,
+                                                  final KeyPair assertKeys) {
+        var didLog = createDidLog(KeyUtil.createPublicJwk(authKeys.getPublic()),
+                KeyUtil.createPublicJwk(assertKeys.getPublic()), identifierRegistryUrl);
         var issuerDid = getDidFromDidLog(didLog);
 
         String assertKeyPem = KeyUtil.getPrivateKeyPem(assertKeys);

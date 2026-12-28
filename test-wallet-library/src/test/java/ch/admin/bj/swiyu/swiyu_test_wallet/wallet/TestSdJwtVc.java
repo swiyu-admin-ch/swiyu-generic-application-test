@@ -6,6 +6,7 @@ import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.ECDSASigner;
 import com.nimbusds.jose.jwk.ECKey;
+import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.gen.ECKeyGenerator;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
@@ -47,7 +48,7 @@ final class TestSdJwtVc {
     private final String encodedFrDisclosure;
     private final String encodedNationalitiesDisclosure;
 
-    private TestSdJwtVc(final ECKey holderKey, String issuerDid, String vct, Instant issuedAt, Instant expiresAt) {
+    private TestSdJwtVc(final JWK holderKey, String issuerDid, String vct, Instant issuedAt, Instant expiresAt) {
         try {
             final String issuerKid = issuerDid + "#assert-key-01";
             issuerKey = new ECKeyGenerator(com.nimbusds.jose.jwk.Curve.P_256).keyID(issuerKid).generate();
@@ -91,16 +92,16 @@ final class TestSdJwtVc {
     }
 
     /** Issues the credential bound to {@code holderKey} through {@code cnf.jwk} (RFC 9901 §4.1.2). */
-    static TestSdJwtVc issueFor(final ECKey holderKey) {
+    static TestSdJwtVc issueFor(final JWK holderKey) {
         return issueFor(holderKey, ISSUER_DID, VCT);
     }
 
-    static TestSdJwtVc issueFor(final ECKey holderKey, String issuerDid, String vct) {
+    static TestSdJwtVc issueFor(final JWK holderKey, String issuerDid, String vct) {
         final var now = Instant.now();
         return issueFor(holderKey, issuerDid, vct, now, now.plusSeconds(3600));
     }
 
-    static TestSdJwtVc issueFor(ECKey holderKey, String issuerDid, String vct, Instant issuedAt, Instant expiresAt) {
+    static TestSdJwtVc issueFor(JWK holderKey, String issuerDid, String vct, Instant issuedAt, Instant expiresAt) {
         return new TestSdJwtVc(holderKey, issuerDid, vct, issuedAt, expiresAt);
     }
 

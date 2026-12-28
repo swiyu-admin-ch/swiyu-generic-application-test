@@ -1,13 +1,14 @@
 package ch.admin.bj.swiyu.swiyu_test_wallet.wallet;
 
 import com.nimbusds.jose.JOSEException;
-import tools.jackson.core.JacksonException;
 import ch.admin.bj.swiyu.gen.issuer.model.IssuerMetadata;
 import ch.admin.bj.swiyu.gen.issuer.model.OAuthAuthorizationServerMetadata;
 import ch.admin.bj.swiyu.gen.issuer.model.OAuthToken;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.credential_response.CredentialResponse;
 import ch.admin.bj.swiyu.swiyu_test_wallet.util.ECCryptoSupport;
+import ch.admin.bj.swiyu.swiyu_test_wallet.util.JsonConverter;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.nimbusds.jose.JWEAlgorithm;
 import com.nimbusds.jose.jwk.Curve;
 import com.nimbusds.jose.jwk.ECKey;
@@ -66,18 +67,17 @@ public class WalletEntry {
     }
 
     public void setCredentialConfigurationSupported() {
-        final Object config = offeredConfiguration();
-
-        try {
-            ObjectMapper mapper = new ObjectMapper();
-            var jsonString = mapper.writeValueAsString(config);
-            credentialConfigurationSupported = com.google.gson.JsonParser.parseString(jsonString).getAsJsonObject();
-        } catch (JacksonException | IllegalStateException e) {
-            throw new IllegalStateException("Failed to convert credential configuration to JsonObject", e);
-        }
+        credentialConfigurationSupported = JsonParser.parseString(offeredConfiguration().toString()).getAsJsonObject();
     }
 
-    private Object offeredConfiguration() {
+    JsonNode selectedConfiguration() {
+        if (issuerMetadataRaw == null && credentialConfigurationSupported != null) {
+            return JsonConverter.toJsonNode(credentialConfigurationSupported.toString());
+        }
+        return offeredConfiguration();
+    }
+
+    private JsonNode offeredConfiguration() {
         if (issuerMetadata == null) {
             throw new IllegalStateException(ISSUER_METADATA_NOT_SET);
         }
@@ -85,9 +85,12 @@ public class WalletEntry {
             throw new IllegalStateException(CREDENTIAL_OFFER_NOT_SET);
         }
         final String configurationId = credentialOffer.getCredentialConfiguraionId();
-        final var configurations = issuerMetadata.getCredentialConfigurationsSupported();
-        final var config = configurations == null ? null : configurations.get(configurationId);
-        if (config == null) {
+        // The generated DTO fills absent optional arrays with empty lists. Preserve the wire representation.
+        final var configurations = issuerMetadataRaw == null
+                ? new ObjectMapper().valueToTree(issuerMetadata.getCredentialConfigurationsSupported())
+                : issuerMetadataRaw.path("credential_configurations_supported");
+        final var config = configurations.path(configurationId);
+        if (!config.isObject()) {
             throw new IllegalStateException("Offered credential configuration is not advertised: " + configurationId);
         }
         return config;

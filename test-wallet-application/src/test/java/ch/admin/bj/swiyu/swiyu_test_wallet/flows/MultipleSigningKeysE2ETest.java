@@ -8,7 +8,6 @@ import ch.admin.bj.swiyu.gen.verifier.model.RequestObject;
 import ch.admin.bj.swiyu.gen.verifier.model.VerificationStatus;
 import ch.admin.bj.swiyu.swiyu_test_wallet.BaseTest;
 import ch.admin.bj.swiyu.swiyu_test_wallet.CompleteEnvironmentTestConfiguration;
-import ch.admin.bj.swiyu.swiyu_test_wallet.config.ImageTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.config.VerifierConfig;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.IssuerVariant;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.UseIssuers;
@@ -18,7 +17,6 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialConfigurationFixtur
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialSubjectFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.identity.KeyUtil;
 import ch.admin.bj.swiyu.swiyu_test_wallet.issuer.IssuerConfig;
-import ch.admin.bj.swiyu.swiyu_test_wallet.junit.DisableIfImageTag;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.WalletBatchEntry;
 import com.nimbusds.jose.crypto.ECDSAVerifier;
@@ -44,11 +42,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Import(CompleteEnvironmentTestConfiguration.class)
 @UseIssuers(IssuerVariant.MULTI_SIGNING_KEYS)
 @UseVerifiers(VerifierVariant.MULTI_SIGNING_KEYS)
-@DisableIfImageTag(
-        issuer = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-        verifier = {ImageTags.STABLE, ImageTags.RC, ImageTags.STAGING},
-        reason = "Multiple signing identities are not available on these component images"
-)
 class MultipleSigningKeysE2ETest extends BaseTest {
 
     private static final String CLIENT_ID_PREFIX = "decentralized_identifier:";

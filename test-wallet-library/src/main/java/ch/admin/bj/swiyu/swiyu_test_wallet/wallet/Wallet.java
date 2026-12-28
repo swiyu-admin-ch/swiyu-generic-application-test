@@ -10,16 +10,18 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.config.MockAttestationAuthority;
 import ch.admin.bj.swiyu.swiyu_test_wallet.config.TrustConfig;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.IssuerHandle;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.VerifierHandle;
+import ch.admin.bj.swiyu.swiyu_test_wallet.issuer.IssuerConfig;
 import ch.admin.bj.swiyu.swiyu_test_wallet.issuer.ServiceLocationContext;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.credential_response.CredentialResponse;
-import ch.admin.bj.swiyu.swiyu_test_wallet.util.ECCryptoSupport;
+import ch.admin.bj.swiyu.swiyu_test_wallet.util.JwtSupport;
 import ch.admin.bj.swiyu.swiyu_test_wallet.verifier.VerificationRequestObject;
+import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.artefact.DpopProof;
+import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.DPoPSupport;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.TrustedWalletSigner;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.credential.HeldCredential;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.credential.WalletCredentialSelector;
-import com.nimbusds.jose.jwk.Curve;
-import com.nimbusds.jose.jwk.ECKey;
-import com.nimbusds.jose.jwk.KeyUse;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.jwk.JWK;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.Setter;
@@ -27,10 +29,12 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.client.RestClient;
 
 import java.net.URI;
-import java.security.KeyPair;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * The fake Wallet of the Holder: it follows the specification as its {@link WalletProfile} says and can be made to deviate
@@ -69,20 +73,27 @@ public class Wallet {
     private final CredentialIssuerClient credentialIssuer = new CredentialIssuerClient(this);
     @Getter(AccessLevel.NONE)
     private final VerifierClient verifier = new VerifierClient(this);
-    private KeyPair dpopKeyPair;
-    private ECKey dpopPublicKey;
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
+    private JWK dpopKey = DPoPSupport.generateKey(JWSAlgorithm.ES256);
     private MockAttestationAuthority mockAttestationAuthority;
     private TrustConfig trustConfig;
-    // An explicitly trusted fixture key enables verification of signed Issuer and Authorization Server Metadata.
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
+    private Map<String, TrustedWalletSigner> issuerSigners = Map.of();
+    // A role-specific trust pin takes precedence over the Issuer fixture's assertion keys.
     private TrustedWalletSigner trustedIssuerMetadataSigner;
     // The credential signing key is independently established; it need not be the metadata signing key.
     private TrustedWalletSigner trustedCredentialSigner;
+    // Resolve the authentication key independently of any public key embedded in the Request Object.
+    private Function<String, TrustedWalletSigner> verifierSignerResolver = kid -> {
+        throw new IllegalStateException("No trusted Verifier key resolver configured");
+    };
 
     public Wallet(RestClient restClient, ServiceLocationContext issuerContext, ServiceLocationContext verifierContext) {
         this.restClient = restClient;
         this.issuerContext = issuerContext;
         this.verifierContext = verifierContext;
-        initializeDPoPKey();
     }
 
     public Wallet(RestClient restClient, ServiceLocationContext issuerContext, ServiceLocationContext verifierContext, boolean useEncryption) {
@@ -131,7 +142,23 @@ public class Wallet {
     }
 
     public Wallet useIssuer(final IssuerHandle issuer) {
+        final var config = issuer.config();
+        issuerSigners = Stream.concat(Stream.of(config), config.getAdditionalSigningIdentities().stream())
+                .collect(Collectors.toUnmodifiableMap(IssuerConfig::getIssuerAssertKeyId,
+                        identity -> new TrustedWalletSigner(identity.getIssuerAssertKeyId(), identity.getKeyPair().getPublic())));
         return useIssuer(issuer.serviceLocation());
+    }
+
+    TrustedWalletSigner issuerSigner(String jwt, TrustedWalletSigner pinned) {
+        if (pinned != null) {
+            return pinned;
+        }
+        final var kid = JwtSupport.parse(jwt).getHeader().getKeyID();
+        final var signer = kid == null ? null : issuerSigners.get(kid);
+        if (signer == null) {
+            throw new IllegalStateException("No trusted Issuer signing key for the signed document");
+        }
+        return signer;
     }
 
     public Wallet useIssuer(final ServiceLocationContext issuerContext) {
@@ -155,14 +182,29 @@ public class Wallet {
     public WalletBatchEntry createWalletBatchEntry() {
         return new WalletBatchEntry(this);
     }
-    private void initializeDPoPKey() {
-        dpopKeyPair = ECCryptoSupport.generateECKeyPair();
-        dpopPublicKey = new ECKey.Builder(
-                Curve.P_256,
-                (java.security.interfaces.ECPublicKey) dpopKeyPair.getPublic())
-                .keyUse(KeyUse.SIGNATURE)
-                .keyID("holder-dpop-key-" + UUID.randomUUID())
-                .build();
+
+    /** Select a DPoP key before collecting an offer. Its algorithm is independent of the holder proof. */
+    public void useDpopAlgorithm(JWSAlgorithm algorithm) {
+        if (!dpopKey.getAlgorithm().equals(algorithm)) {
+            dpopKey = DPoPSupport.generateKey(algorithm);
+        }
+        setUseDPoP(true);
+    }
+
+    public JWK getDpopPublicKey() {
+        return dpopKey.toPublicJWK();
+    }
+
+    public DpopProof.Builder dpopProof(String method, String uri) {
+        return DpopProof.forRequest(method, uri).signedWith(dpopKey);
+    }
+
+    public String createDpopProof(String uri, String nonce, String token) {
+        return dpopProof("POST", uri).nonce(nonce).accessToken(token).build();
+    }
+
+    public String createDpopProof(String uri, String nonce) {
+        return createDpopProof(uri, nonce, null);
     }
 
     public String getIssuerTokenUri(WalletEntry walletEntry) {
@@ -256,6 +298,11 @@ public class Wallet {
         return credentialIssuer.collectTokenWithDPoP(walletEntry, doPProof);
     }
 
+    /** Sends a deliberately non-conformant DPoP proof so the test can observe the Issuer's response. */
+    public OAuthToken collectTokenWithCustomDPoP(WalletEntry entry, String proof) {
+        return credentialIssuer.collectTokenWithCustomDPoP(entry, proof);
+    }
+
     public OAuthToken collectRefreshTokenWithDPoP(WalletEntry walletEntry, String doPProof) {
         return credentialIssuer.collectRefreshTokenWithDPoP(walletEntry, doPProof);
     }
@@ -273,10 +320,10 @@ public class Wallet {
     }
 
     public VerificationRequestObject getVerificationDetails(String verificationDeeplink) {
-        return verifier.getVerificationDetails(verificationDeeplink);
+        return new VerificationRequestObject.Signed(getVerificationDetailSigned(verificationDeeplink));
     }
 
-    /** Raw Request Object access for legacy and deliberate protocol-artifact tests; does not establish verifier trust. */
+    /** Verify the Verifier signature and client_id before the Wallet uses any presentation parameters. */
     public RequestObject getVerificationRequestObject(String verificationDeeplink) {
         return verifier.getVerificationRequestObject(verificationDeeplink);
     }
@@ -294,6 +341,7 @@ public class Wallet {
         return verifier.respondToVerifiedRequest(request, presentation);
     }
 
+    /** Inspect the signed JWT after signature verification, including in tests of tenant claim overrides. */
     public String getVerificationDetailSigned(String verificationDeeplink) {
         return verifier.getVerificationDetailSigned(verificationDeeplink);
     }

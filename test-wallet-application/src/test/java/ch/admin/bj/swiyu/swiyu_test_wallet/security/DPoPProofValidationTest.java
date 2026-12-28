@@ -67,10 +67,9 @@ class DPoPProofValidationTest extends BaseTest {
         final WalletBatchEntry batchEntry = wallet.prepareOffer(toUri(offer.getOfferDeeplink()));
         final URI credentialUri = batchEntry.getIssuerCredentialUri();
         final CredentialStatusType stateBefore = issuerManager.getStatusById(offer.getManagementId()).getStatus();
-        final String dpopProof = deviation.apply(DpopProof.forRequest("POST", credentialUri.toString())
+        final String dpopProof = deviation.apply(wallet.dpopProof("POST", credentialUri.toString())
                         .nonce(wallet.collectDPoPNonce(batchEntry))
-                        .accessToken(batchEntry.getToken().getAccessToken())
-                        .signedWith(wallet.getDpopKeyPair(), wallet.getDpopPublicKey()))
+                        .accessToken(batchEntry.getToken().getAccessToken()))
                 .build();
 
         // When
@@ -114,10 +113,9 @@ class DPoPProofValidationTest extends BaseTest {
         final WalletBatchEntry batchEntry = wallet.prepareOffer(toUri(offer.getOfferDeeplink()));
         final URI credentialUri = batchEntry.getIssuerCredentialUri();
         final CredentialStatusType stateBefore = issuerManager.getStatusById(offer.getManagementId()).getStatus();
-        final String dpopProof = DpopProof.forRequest("POST", credentialUri.toString())
+        final String dpopProof = wallet.dpopProof("POST", credentialUri.toString())
                         .nonce(wallet.collectDPoPNonce(batchEntry))
                         .accessToken(batchEntry.getToken().getAccessToken())
-                        .signedWith(wallet.getDpopKeyPair(), wallet.getDpopPublicKey())
                         .withAth(Sha256Base64Url.ofUsAscii("another-access-token"))
                 .build();
 

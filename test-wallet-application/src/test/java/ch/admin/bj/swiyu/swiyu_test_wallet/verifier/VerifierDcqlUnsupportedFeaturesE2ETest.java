@@ -55,8 +55,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @Import(CompleteEnvironmentTestConfiguration.class)
 @UseWallet(dpop = true, encryption = true)
-@EnabledIfSystemProperty(named = "strictDcqlValidation", matches = "true",
-        disabledReason = "EIDOMNI-1606 requires a verifier image with strict DCQL management validation")
 @Tag(ReportingTags.UCV_M1_INITIATE_VERIFICATION_PROCESS)
 @Tag(ReportingTags.UCV_M1A_CREATE_VERIFICATION_MANAGEMENT_ENTRY)
 class VerifierDcqlUnsupportedFeaturesE2ETest extends BaseTest {
