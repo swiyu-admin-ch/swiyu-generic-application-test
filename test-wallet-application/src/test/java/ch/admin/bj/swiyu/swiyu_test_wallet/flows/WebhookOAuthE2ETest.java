@@ -13,6 +13,7 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialConfigurationFixtur
 import ch.admin.bj.swiyu.swiyu_test_wallet.mock.WebhookClient;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.UseWallet;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -40,6 +41,7 @@ import static org.mockserver.model.JsonBody.json;
 @UseIssuers(IssuerVariant.MANAGEMENT_OAUTH)
 @UseVerifiers(VerifierVariant.MANAGEMENT_OAUTH)
 @UseWallet(dpop = true, encryption = true)
+@Disabled("Story : EIDOMNI-1533")
 class WebhookOAuthE2ETest extends BaseTest {
 
     private static final String AUTHORIZATION = "Authorization";

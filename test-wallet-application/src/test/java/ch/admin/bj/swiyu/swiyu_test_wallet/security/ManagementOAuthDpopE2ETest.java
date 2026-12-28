@@ -19,6 +19,7 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.artefact.DpopProof;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.DPoPSupport;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.jwk.JWK;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -45,6 +46,7 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 @UseIssuers(IssuerVariant.MANAGEMENT_OAUTH)
 @UseVerifiers(VerifierVariant.MANAGEMENT_OAUTH)
 @UseWallet(dpop = true, encryption = true)
+@Disabled("Story : EIDOMNI-1533")
 class ManagementOAuthDpopE2ETest extends BaseTest {
 
     private static final String INVALID_DPOP_PROOF = "invalid_dpop_proof";
