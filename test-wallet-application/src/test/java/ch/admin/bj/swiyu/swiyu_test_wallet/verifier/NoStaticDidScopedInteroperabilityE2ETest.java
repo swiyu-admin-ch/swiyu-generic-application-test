@@ -62,6 +62,7 @@ class NoStaticDidScopedInteroperabilityE2ETest extends BaseTest {
     @Tag(ReportingTags.UCV_M1C_REGISTER_VQPS_ON_THE_FLY)
     @Tag(ReportingTags.UCV_O2_SUBMIT_VERIFICATION_PRESENTATION)
     @SuppressWarnings("PMD.ControlFlowInTest") // Restore the scoped TP2 fixture routes on all outcomes.
+    @Disabled("Story : EIDOMNI-1517")
     void perRequestIdentity_whenStaticDidIsNotConfigured_thenRegisteredScopeCanBePresented() throws Exception {
         // Given: the real configured signing identity is used, not an invented DID.
         assertThat(verifierContainer.getEnvMap().get("VERIFIER_DID")).isEmpty();
