@@ -7,6 +7,11 @@ on:
     branches:
       - main
 
+# A new commit makes the running check of the same pull request, or of main, obsolete.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   actions: read
   security-events: write
@@ -125,7 +130,7 @@ jobs:
   e2e-report:
     runs-on: ubuntu-latest
     needs: e2e-tests
-    if: always()
+    if: ${{ !cancelled() }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
