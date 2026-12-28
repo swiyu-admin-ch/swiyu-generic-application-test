@@ -29,9 +29,10 @@ public final class EnvironmentClassOrderer implements ClassOrderer {
             .thenComparing(SwiyuEnvironmentSelection::keycloak)
             .thenComparing(SwiyuEnvironmentSelection::hsm);
 
-    static final Comparator<Class<?>> CLASS_ORDER = Comparator
-            .<Class<?>, SwiyuEnvironmentSelection>comparing(SwiyuEnvironmentSelection::from, ENVIRONMENT_ORDER)
-            .thenComparing(Class::getName);
+    private static final Comparator<ClassDescriptor> CLASS_ORDER = Comparator
+            .comparing((ClassDescriptor descriptor) -> SwiyuEnvironmentSelection.from(descriptor.getTestClass()),
+                    ENVIRONMENT_ORDER)
+            .thenComparing(descriptor -> descriptor.getTestClass().getName());
 
     @Override
     public void orderClasses(final ClassOrdererContext context) {
@@ -41,7 +42,7 @@ public final class EnvironmentClassOrderer implements ClassOrderer {
     private static <T extends ClassDescriptor> void groupStandardClasses(final List<T> descriptors) {
         final var grouped = descriptors.stream()
                 .filter(descriptor -> !isVersionRegression(descriptor))
-                .sorted(Comparator.comparing(ClassDescriptor::getTestClass, CLASS_ORDER))
+                .sorted(CLASS_ORDER)
                 .toList()
                 .iterator();
 

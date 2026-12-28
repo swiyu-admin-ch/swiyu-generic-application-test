@@ -27,15 +27,15 @@ import static java.util.stream.Collectors.groupingBy;
 import static java.util.stream.Collectors.toList;
 
 /**
- * Combines the reports of all E2E groups of a CI run: one Xray report, the class durations and a job summary.
+ * Combines the reports of all E2E themes of a CI run into one Xray report, and lists the slowest test classes.
  *
  * <p>It only uses the JDK, so that CI can run this file without a Maven build: {@code java E2eReport.java
- * <directory with one sub-directory per group> <number of groups> <output directory> <summary file>}.
+ * <directory with one sub-directory per theme> <number of themes> <output directory> <summary file>}.
  */
 public final class E2eReport {
 
     static final String XRAY_REPORT = "TEST-junit-jupiter.xml";
-    static final String DURATIONS = "e2e-class-durations.properties";
+    private static final String THEME_PREFIX = "e2e-theme-";
     private static final String DURATION = "time";
     private static final List<String> COUNTERS = List.of("tests", "skipped", "failures", "errors");
     private static final int SLOWEST = 15;
@@ -47,21 +47,17 @@ public final class E2eReport {
         combine(Path.of(args[0]), Integer.parseInt(args[1]), Path.of(args[2]), Path.of(args[3]));
     }
 
-    static void combine(final Path reports, final int groups, final Path output, final Path summary)
+    static void combine(final Path reports, final int themes, final Path output, final Path summary)
             throws IOException, ParserConfigurationException, SAXException, TransformerException {
         Files.createDirectories(output);
-        final List<ClassDuration> durations = classDurations(reports);
-        Files.write(summary, summary(durations), StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-        Files.write(output.resolve(DURATIONS), durations.stream()
-                .map(entry -> entry.name() + "=" + Math.max(1, Math.round(entry.seconds())))
-                .toList());
+        Files.write(summary, summary(classDurations(reports)), StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         final List<Path> xrayReports = find(reports, file -> file.endsWith(XRAY_REPORT));
         if (!xrayReports.isEmpty()) {
             mergeXray(xrayReports, output.resolve(XRAY_REPORT));
         }
-        if (xrayReports.size() != groups) {
-            throw new IllegalStateException("Incomplete E2E report: %d of %d groups have an Xray report"
-                    .formatted(xrayReports.size(), groups));
+        if (xrayReports.size() != themes) {
+            throw new IllegalStateException("Incomplete E2E report: %d of %d themes have an Xray report"
+                    .formatted(xrayReports.size(), themes));
         }
     }
 
@@ -105,9 +101,9 @@ public final class E2eReport {
         for (final Path file : find(reports, file -> file.getParent().endsWith("surefire-reports"))) {
             final Element suite = parse(file).getDocumentElement();
             final String name = suite.getAttribute("name");
-            final String group = reports.relativize(file).getName(0).toString();
-            durations.add(new ClassDuration(name.substring(name.lastIndexOf('.') + 1),
-                    group.substring(group.lastIndexOf('-') + 1), number(suite, "tests"), seconds(suite)));
+            final String theme = reports.relativize(file).getName(0).toString().replace(THEME_PREFIX, "");
+            durations.add(new ClassDuration(name.substring(name.lastIndexOf('.') + 1), theme,
+                    number(suite, "tests"), seconds(suite)));
         }
         durations.sort(Comparator.comparingDouble(ClassDuration::seconds).reversed().thenComparing(ClassDuration::name));
         return durations;
@@ -115,21 +111,21 @@ public final class E2eReport {
 
     private static List<String> summary(final List<ClassDuration> durations) {
         final List<String> lines = new ArrayList<>(List.of(
-                "## E2E test duration", "", "| Group | Classes | Duration |", "| --- | --- | --- |"));
-        durations.stream().collect(groupingBy(ClassDuration::group, TreeMap::new, toList()))
-                .forEach((group, classes) -> lines.add(totalRow(group, classes)));
+                "## E2E test duration", "", "| Theme | Classes | Duration |", "| --- | --- | --- |"));
+        durations.stream().collect(groupingBy(ClassDuration::theme, TreeMap::new, toList()))
+                .forEach((theme, classes) -> lines.add(totalRow(theme, classes)));
         lines.add(totalRow("All", durations));
         lines.addAll(List.of("", "### Slowest test classes", "",
-                "| Test class | Group | Tests | Duration |", "| --- | --- | --- | --- |"));
+                "| Test class | Theme | Tests | Duration |", "| --- | --- | --- | --- |"));
         durations.stream().limit(SLOWEST)
                 .map(entry -> "| %s | %s | %d | %s |"
-                        .formatted(entry.name(), entry.group(), entry.tests(), minutes(entry.seconds())))
+                        .formatted(entry.name(), entry.theme(), entry.tests(), minutes(entry.seconds())))
                 .forEach(lines::add);
         return lines;
     }
 
-    private static String totalRow(final String group, final List<ClassDuration> classes) {
-        return "| %s | %d | %s |".formatted(group, classes.size(),
+    private static String totalRow(final String theme, final List<ClassDuration> classes) {
+        return "| %s | %d | %s |".formatted(theme, classes.size(),
                 minutes(classes.stream().mapToDouble(ClassDuration::seconds).sum()));
     }
 
@@ -159,5 +155,5 @@ public final class E2eReport {
         return Double.parseDouble(suite.getAttribute(DURATION).replace(",", ""));
     }
 
-    private record ClassDuration(String name, String group, int tests, double seconds) { }
+    private record ClassDuration(String name, String theme, int tests, double seconds) { }
 }

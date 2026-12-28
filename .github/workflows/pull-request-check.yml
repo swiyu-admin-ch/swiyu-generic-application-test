@@ -69,15 +69,24 @@ jobs:
 #          severity: CRITICAL,HIGH
 #          exit-code: 0
 
-  # The groups run on separate runners because the E2E tests of one run share a database and a MockServer.
+  # The themes run on separate runners because the E2E tests of one run share a database and a MockServer.
   e2e-tests:
-    name: e2e-tests (${{ matrix.group }})
+    name: e2e-tests (${{ matrix.theme }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        group: [1, 2, 3, 4]
+        include:
+          - theme: did-signing
+            tests: '**/flows/DidSigning*'
+          - theme: issuer
+            tests: '**/issuer/**'
+          - theme: verifier
+            tests: '**/verifier/**'
+          # Everything that has no theme of its own, so that a new package is never forgotten.
+          - theme: flows
+            tests: '!**/flows/DidSigning*,!**/issuer/**,!**/verifier/**'
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -89,16 +98,13 @@ jobs:
           cache: 'maven'
       - name: Configure Docker Java client API version
         run: echo "api.version=1.44" > ~/.docker-java.properties
-      - name: Build & test this group with Maven
-        run: >
-          mvn --batch-mode clean verify
-          -De2e.group=${{ matrix.group }}
-          -De2e.groups=${{ strategy.job-total }}
-      - name: Upload the reports of this group
+      - name: Build & test this theme with Maven
+        run: mvn --batch-mode clean verify -Dtest='${{ matrix.tests }}' -Dsurefire.failIfNoSpecifiedTests=false
+      - name: Upload the reports of this theme
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-group-${{ matrix.group }}
+          name: e2e-theme-${{ matrix.theme }}
           path: |
             test-wallet-application/target/TEST-junit-jupiter.xml
             test-wallet-application/target/surefire-reports/TEST-*.xml
@@ -118,10 +124,10 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '25'
-      - name: Download the reports of all groups
+      - name: Download the reports of all themes
         uses: actions/download-artifact@v4
         with:
-          pattern: e2e-group-*
+          pattern: e2e-theme-*
           path: e2e-reports
       - name: Combine the reports
         run: >
@@ -134,15 +140,6 @@ jobs:
         with:
           name: xray-junit-e2e-tests
           path: e2e-report/TEST-junit-jupiter.xml
-          if-no-files-found: warn
-          retention-days: 30
-          overwrite: true
-      - name: Upload the class durations
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: e2e-class-durations
-          path: e2e-report/e2e-class-durations.properties
           if-no-files-found: warn
           retention-days: 30
           overwrite: true

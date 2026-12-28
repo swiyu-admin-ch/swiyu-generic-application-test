@@ -13,13 +13,13 @@ import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 
 class E2eReportTest {
 
-    private static final String XRAY_GROUP_1 = """
+    private static final String XRAY_SIGNING = """
             <testsuite name="JUnit Jupiter" tests="2" skipped="0" failures="1" errors="0" time="12.5">
             <testcase classname="a.FirstTest" name="passes"><properties>
             <property name="test_key" value="EIDOMNI-1"/></properties></testcase>
             <testcase classname="a.FirstTest" name="fails"><failure message="boom"/></testcase>
             <system-out>unique-id</system-out></testsuite>""";
-    private static final String XRAY_GROUP_2 = """
+    private static final String XRAY_ISSUER = """
             <testsuite name="JUnit Jupiter" tests="1" skipped="1" failures="0" errors="0" time="1,003">
             <testcase classname="b.SecondTest" name="skipped"><skipped/></testcase></testsuite>""";
 
@@ -37,9 +37,9 @@ class E2eReportTest {
     }
 
     @Test
-    void xrayReport_whenAllGroupsHaveOne_thenEveryResultIsKept() throws Exception {
-        write("e2e-group-1/TEST-junit-jupiter.xml", XRAY_GROUP_1);
-        write("e2e-group-2/TEST-junit-jupiter.xml", XRAY_GROUP_2);
+    void xrayReport_whenAllThemesHaveOne_thenEveryResultIsKept() throws Exception {
+        write("e2e-theme-did-signing/TEST-junit-jupiter.xml", XRAY_SIGNING);
+        write("e2e-theme-issuer/TEST-junit-jupiter.xml", XRAY_ISSUER);
 
         E2eReport.combine(reports, 2, output, summary);
 
@@ -51,19 +51,19 @@ class E2eReportTest {
     }
 
     @Test
-    void xrayReport_whenAGroupIsMissing_thenFailAndKeepTheAvailableResults() throws Exception {
-        write("e2e-group-1/TEST-junit-jupiter.xml", XRAY_GROUP_1);
+    void xrayReport_whenAThemeIsMissing_thenFailAndKeepTheAvailableResults() throws Exception {
+        write("e2e-theme-did-signing/TEST-junit-jupiter.xml", XRAY_SIGNING);
 
         assertThatIllegalStateException()
                 .isThrownBy(() -> E2eReport.combine(reports, 2, output, summary))
-                .withMessageContaining("1 of 2 groups");
+                .withMessageContaining("1 of 2 themes");
         assertThat(output.resolve(E2eReport.XRAY_REPORT))
                 .content()
                 .contains("tests=\"2\"");
     }
 
     @Test
-    void xrayReport_whenNoGroupHasOne_thenFail() {
+    void xrayReport_whenNoThemeHasOne_thenFail() {
         assertThatIllegalStateException()
                 .isThrownBy(() -> E2eReport.combine(reports, 2, output, summary));
         assertThat(output.resolve(E2eReport.XRAY_REPORT))
@@ -71,25 +71,24 @@ class E2eReportTest {
     }
 
     @Test
-    void durations_whenReportsAreCombined_thenSummaryListsGroupTotalsAndSlowestClasses() throws Exception {
-        write("e2e-group-1/TEST-junit-jupiter.xml", XRAY_GROUP_1);
-        write("e2e-group-1/surefire-reports/TEST-a.FirstTest.xml",
+    void durations_whenReportsAreCombined_thenSummaryListsThemeTotalsAndSlowestClasses() throws Exception {
+        write("e2e-theme-did-signing/TEST-junit-jupiter.xml", XRAY_SIGNING);
+        write("e2e-theme-did-signing/surefire-reports/TEST-a.FirstTest.xml",
                 "<testsuite name=\"a.FirstTest\" tests=\"2\" time=\"61.4\"/>");
-        write("e2e-group-2/TEST-junit-jupiter.xml", XRAY_GROUP_2);
-        write("e2e-group-2/surefire-reports/TEST-b.SecondTest.xml",
+        write("e2e-theme-issuer/TEST-junit-jupiter.xml", XRAY_ISSUER);
+        write("e2e-theme-issuer/surefire-reports/TEST-b.SecondTest.xml",
                 "<testsuite name=\"b.SecondTest\" tests=\"1\" time=\"1,000.6\"/>");
-        write("e2e-group-2/surefire-reports/TEST-b.QuickTest.xml",
+        write("e2e-theme-issuer/surefire-reports/TEST-b.QuickTest.xml",
                 "<testsuite name=\"b.QuickTest\" tests=\"1\" time=\"0.1\"/>");
 
         E2eReport.combine(reports, 2, output, summary);
 
         assertThat(Files.readAllLines(summary))
                 .startsWith("Existing summary")
-                .containsSubsequence("| 1 | 1 | 1 min 01 s |", "| 2 | 2 | 16 min 40 s |", "| All | 3 | 17 min 42 s |")
-                .endsWith("| SecondTest | 2 | 1 | 16 min 40 s |", "| FirstTest | 1 | 2 | 1 min 01 s |",
-                        "| QuickTest | 2 | 1 | 0 min 00 s |");
-        assertThat(output.resolve(E2eReport.DURATIONS))
-                .hasContent("SecondTest=1001\nFirstTest=61\nQuickTest=1\n");
+                .containsSubsequence("| did-signing | 1 | 1 min 01 s |", "| issuer | 2 | 16 min 40 s |",
+                        "| All | 3 | 17 min 42 s |")
+                .endsWith("| SecondTest | issuer | 1 | 16 min 40 s |", "| FirstTest | did-signing | 2 | 1 min 01 s |",
+                        "| QuickTest | issuer | 1 | 0 min 00 s |");
     }
 
     private void write(final String path, final String content) throws IOException {
