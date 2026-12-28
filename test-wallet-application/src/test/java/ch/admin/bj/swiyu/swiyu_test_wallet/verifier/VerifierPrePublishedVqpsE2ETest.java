@@ -18,6 +18,7 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.sdjwt.SdJwtAssert;
 import ch.admin.bj.swiyu.swiyu_test_wallet.util.JwtSupport;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.UseWallet;
+import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
@@ -272,7 +273,7 @@ class VerifierPrePublishedVqpsE2ETest extends BaseTest {
                               final UUID jti,
                               final String scope,
                               final Map<String, Object> query,
-                              final Duration lifetime) throws Exception {
+                              final Duration lifetime) throws ParseException, JOSEException {
         final Instant issuedAt = Instant.now().minus(Duration.ofMinutes(30)).truncatedTo(ChronoUnit.SECONDS);
         final Instant expiresAt = Instant.now().plus(lifetime).truncatedTo(ChronoUnit.SECONDS);
         final Map<String, Object> request = new LinkedHashMap<>();
