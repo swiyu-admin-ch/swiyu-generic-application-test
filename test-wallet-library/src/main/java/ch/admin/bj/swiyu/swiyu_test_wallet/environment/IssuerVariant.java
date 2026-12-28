@@ -64,6 +64,14 @@ public enum IssuerVariant {
 
     public IssuerImageConfig imageConfig(final IssuerImageConfig template) {
         final IssuerImageConfig config = copy(template);
+        applyBaseSettings(config);
+        applyCachingSettings(config);
+        applyFeatureSettings(config, template);
+        applySuspendedRenewalPolicy(config);
+        return config;
+    }
+
+    private void applyBaseSettings(final IssuerImageConfig config) {
         config.setSurname(surname);
         config.setEnableHsm(hsm);
         if (enforceDpop != null) {
@@ -78,11 +86,17 @@ public enum IssuerVariant {
         if (encryptionEnforce != null) {
             config.setEncryptionEnforce(encryptionEnforce);
         }
+    }
+
+    private void applyCachingSettings(final IssuerImageConfig config) {
         if (this == CACHED) {
             config.setTrustRegistryMaxCacheSize(CACHED_TRUST_REGISTRY_MAX_CACHE_SIZE);
             config.setTrustRegistryMaxCacheTtlSeconds(CACHED_TRUST_REGISTRY_MAX_CACHE_TTL_SECONDS);
             config.setTrustRegistryClockSkewBufferSeconds(CACHED_TRUST_REGISTRY_CLOCK_SKEW_BUFFER_SECONDS);
         }
+    }
+
+    private void applyFeatureSettings(final IssuerImageConfig config, final IssuerImageConfig template) {
         config.setMultipleSigningKeys(template.isMultipleSigningKeys()
                 || this == MULTI_SIGNING_KEYS || this == RENEWAL_SIGNING_KEYS);
         if (this == NO_REFRESH_TOKEN_ROTATION) {
@@ -92,6 +106,9 @@ public enum IssuerVariant {
             config.setManagementOauthEnabled(null);
             config.setMonitoringOauthEnabled(null);
         }
+    }
+
+    private void applySuspendedRenewalPolicy(final IssuerImageConfig config) {
         if (this == RENEWAL_DEFAULT) {
             config.setEnableSuspendedRenewal(null);
         } else if (this == RENEWAL_STRICT) {
@@ -99,7 +116,6 @@ public enum IssuerVariant {
         } else if (this == RENEWAL_PERMISSIVE_EXPERIMENTAL) {
             config.setEnableSuspendedRenewal(true);
         }
-        return config;
     }
 
     private static IssuerImageConfig copy(final IssuerImageConfig source) {
