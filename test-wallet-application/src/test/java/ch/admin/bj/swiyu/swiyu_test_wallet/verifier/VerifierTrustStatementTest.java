@@ -21,7 +21,6 @@ import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jwt.SignedJWT;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
@@ -502,7 +501,6 @@ class VerifierTrustStatementTest extends BaseTest {
     @Tag(ReportingTags.UCV_M1C_REGISTER_VQPS_ON_THE_FLY)
     @Tag(ReportingTags.UCV_O1_REQUEST_VERIFICATION_OBJECT)
     @Tag(ReportingTags.UCV_O1C_EMBED_TRUST_STATEMENTS_IN_VERIFIER_INFO)
-    @Disabled("Story : EIDOMNI-1517")
     void tenantVerifierManagement_whenVerificationPurposeProvided_thenRegistersAndEmbedsOnTheFlyVqPs(
             final Tp2TrustStatementAlgorithm algorithm) {
         final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes(algorithm);
@@ -593,7 +591,6 @@ class VerifierTrustStatementTest extends BaseTest {
     @Tag(ReportingTags.UCV_O1C_EMBED_TRUST_STATEMENTS_IN_VERIFIER_INFO)
     @Tag(ReportingTags.UCV_O2_SUBMIT_VERIFICATION_PRESENTATION)
     @Tag(ReportingTags.UCV_O2A_VERIFY_PRESENTATION_SUBMISSION_AND_SD_JWT_CREDENTIAL)
-    @Disabled("Story : EIDOMNI-1517")
     void tenantVerifierManagement_whenDidOverridden_thenVqPsUsesOverride(VerifierVariant variant) {
         useVerifier(verifier(variant));
         final Tp2TrustStatementRouteSupport tp2Routes = tp2Routes();

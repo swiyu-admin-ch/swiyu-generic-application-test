@@ -17,7 +17,6 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.UseWallet;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.JdkSignature;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jwt.SignedJWT;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.DeserializationFeature;
@@ -67,7 +66,6 @@ class VerifierDcqlQueryAndVqpsPresentationE2ETest extends BaseTest {
     @Tag(ReportingTags.UCV_O2A_VERIFY_PRESENTATION_SUBMISSION_AND_SD_JWT_CREDENTIAL)
     // Restore the scoped TP2 fixture routes on all outcomes; keep the full protocol assertions explicit.
     @SuppressWarnings({"PMD.ControlFlowInTest", "PMD.NcssCount"})
-    @Disabled("Story : EIDOMNI-1517")
     void verification_whenRequestObjectCarriesDcqlQueryAndVqPs_thenWalletCompletesPresentation()
             throws ParseException {
         // Given

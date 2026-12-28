@@ -17,7 +17,6 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.UseWallet;
 import com.nimbusds.jose.crypto.ECDSAVerifier;
 import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jwt.SignedJWT;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.mockserver.matchers.MatchType;
@@ -67,7 +66,6 @@ class VqpsRegistrationRecoveryE2ETest extends BaseTest {
     @Tag(ReportingTags.UCV_M1C_REGISTER_VQPS_ON_THE_FLY)
     @Tag(ReportingTags.UCV_O1C_EMBED_TRUST_STATEMENTS_IN_VERIFIER_INFO)
     @SuppressWarnings("PMD.ControlFlowInTest") // Always restore the scoped MockServer expectation.
-    @Disabled("Story : EIDOMNI-1517")
     void purposeRegistration_whenTrustManagementServiceFails_thenNewRequestRegistersAndVerifiesAfterRecovery() throws Exception {
         // Given
         final var claims = CredentialSubjectFixtures.completeEmployeeProfile();
