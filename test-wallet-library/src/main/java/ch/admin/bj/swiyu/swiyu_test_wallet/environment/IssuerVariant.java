@@ -18,6 +18,7 @@ public enum IssuerVariant {
     ENCRYPTION("encryption", false, false, true, false, true),
     HSM("hsm", true, null, true, null, null),
     MANAGEMENT_KEYCLOAK("management_keycloak", false, null, false, false, null),
+    MANAGEMENT_OAUTH("management_oauth", false, true, false, false, null),
     MULTI_SIGNING_KEYS("multi_signing_keys", false, null, null, null, null),
     RENEWAL_SIGNING_KEYS("renewal_signing_keys", false, true, true, false, true),
     CRYPTO_AGILITY("crypto_agility", false, null, null, null, null),
@@ -87,6 +88,10 @@ public enum IssuerVariant {
         if (this == NO_REFRESH_TOKEN_ROTATION) {
             config.setAllowRefreshTokenRotation(false);
         }
+        if (requiresKeycloak() || this == MANAGEMENT_OAUTH) {
+            config.setManagementOauthEnabled(null);
+            config.setMonitoringOauthEnabled(null);
+        }
         if (this == RENEWAL_DEFAULT) {
             config.setEnableSuspendedRenewal(null);
         } else if (this == RENEWAL_STRICT) {
@@ -112,6 +117,8 @@ public enum IssuerVariant {
         target.setTrustRegistryMaxCacheSize(source.getTrustRegistryMaxCacheSize());
         target.setTrustRegistryMaxCacheTtlSeconds(source.getTrustRegistryMaxCacheTtlSeconds());
         target.setTrustRegistryClockSkewBufferSeconds(source.getTrustRegistryClockSkewBufferSeconds());
+        target.setManagementOauthEnabled(source.getManagementOauthEnabled());
+        target.setMonitoringOauthEnabled(source.getMonitoringOauthEnabled());
         target.setHsmUser(source.getHsmUser());
         target.setHsmPassword(source.getHsmPassword());
         target.setHsmUserPin(source.getHsmUserPin());

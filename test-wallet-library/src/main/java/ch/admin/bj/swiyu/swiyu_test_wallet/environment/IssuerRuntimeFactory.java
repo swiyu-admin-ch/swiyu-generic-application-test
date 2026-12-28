@@ -8,6 +8,10 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.issuer.IssuanceService;
 import ch.admin.bj.swiyu.swiyu_test_wallet.issuer.IssuerConfig;
 import ch.admin.bj.swiyu.swiyu_test_wallet.issuer.ServiceLocationContext;
 import ch.admin.bj.swiyu.swiyu_test_wallet.mock.MockServices;
+import ch.admin.bj.swiyu.swiyu_test_wallet.mock.WebhookClient;
+import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.DPoPSupport;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.jwk.JWK;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.MockServerContainer;
 import org.testcontainers.containers.Network;
@@ -79,6 +83,10 @@ public final class IssuerRuntimeFactory {
         final GenericContainer<?> container = createContainer(request, managementAuthConfig);
         configureSignedOffers(container, publicOfferJwks);
 
+        if (variant == IssuerVariant.MANAGEMENT_OAUTH) {
+            OAuthContainerConfig.trustAuthorizationServer(container, OAuthContainerConfig.ISSUER_AUDIENCE);
+            OAuthContainerConfig.authenticateWebhook(container, WebhookClient.ISSUER);
+        }
         if (variant == IssuerVariant.OFFER_EXPIRATION) {
             container.withEnv("CREDENTIAL_OFFER_EXPIRATION_INTERVAL", "PT1S");
         }
@@ -193,6 +201,15 @@ public final class IssuerRuntimeFactory {
             final IssuerVariant variant,
             final BusinessIssuer manager,
             final ManagementAuthConfig managementAuthConfig) {
+        if (variant == IssuerVariant.MANAGEMENT_OAUTH) {
+            final JWK dpopKey = DPoPSupport.generateKey(JWSAlgorithm.ES256);
+            final String accessToken = mockServices.authorizationServer()
+                    .accessToken(OAuthContainerConfig.ISSUER_AUDIENCE)
+                    .boundTo(dpopKey)
+                    .build();
+            manager.useDpopToken(accessToken, dpopKey);
+            return accessToken;
+        }
         if (!variant.requiresKeycloak()) {
             return null;
         }

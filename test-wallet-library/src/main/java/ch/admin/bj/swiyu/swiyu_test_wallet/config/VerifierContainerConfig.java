@@ -115,6 +115,12 @@ public class VerifierContainerConfig {
                 container.withLogConsumer(new Slf4jLogConsumer(LoggerFactory.getLogger("VerifierContainer")));
             }
 
+            OAuthContainerConfig.configureOptOut(
+                    container,
+                    verifierImageConfig.getManagementOauthEnabled(),
+                    verifierImageConfig.getMonitoringOauthEnabled()
+            );
+
             if (managementAuthConfig.isEnabled()) {
                 container
                         .withEnv("SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUERURI",

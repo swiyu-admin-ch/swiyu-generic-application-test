@@ -5,7 +5,9 @@ import ch.admin.bj.swiyu.gen.verifier.api.VerifierManagementApiApi;
 import ch.admin.bj.swiyu.gen.verifier.invoker.ApiClient;
 import ch.admin.bj.swiyu.gen.verifier.model.*;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.TestPresentationDefinitions;
+import ch.admin.bj.swiyu.swiyu_test_wallet.util.DpopAuthorizationInterceptor;
 import ch.admin.bj.swiyu.swiyu_test_wallet.util.HttpTraceInterceptor;
+import com.nimbusds.jose.jwk.JWK;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.client.RestClient;
@@ -25,6 +27,7 @@ public class BusinessVerifier {
     private ActuatorApi actuatorApi;
     private final String verifierServiceUrl;
     private String bearerToken;
+    private DpopAuthorizationInterceptor dpopAuthorization;
     private HttpTraceInterceptor traceInterceptor;
 
     public BusinessVerifier(String verifierServiceUrl) {
@@ -34,6 +37,12 @@ public class BusinessVerifier {
 
     public void useBearerToken(String token) {
         bearerToken = token;
+        configureApis();
+    }
+
+    /** Authorizes every following call with this DPoP-bound access token and a fresh proof of the key it is bound to. */
+    public void useDpopToken(final String token, final JWK dpopKey) {
+        dpopAuthorization = new DpopAuthorizationInterceptor(token, dpopKey);
         configureApis();
     }
 
@@ -220,6 +229,9 @@ public class BusinessVerifier {
 
     private void configureApis() {
         var builder = RestClient.builder();
+        if (dpopAuthorization != null) {
+            builder = builder.requestInterceptor(dpopAuthorization);
+        }
         if (traceInterceptor != null) {
             builder = builder.requestInterceptor(traceInterceptor);
         }

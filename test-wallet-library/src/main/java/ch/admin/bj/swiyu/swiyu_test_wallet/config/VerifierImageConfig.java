@@ -35,6 +35,10 @@ public class VerifierImageConfig {
     private Boolean auditCredentialSubjectDataEnabled = true;
     private Boolean auditCredentialEvaluationEnabled = true;
 
+    // The product protects both interfaces by default (opt-out). Null leaves the variable unset to exercise that default.
+    private Boolean managementOauthEnabled = false;
+    private Boolean monitoringOauthEnabled = false;
+
     private String hsmUser = "admin";
     private String hsmPassword = "password";
     private String hsmUserPin = "1234";
