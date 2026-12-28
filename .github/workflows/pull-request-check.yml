@@ -7,6 +7,11 @@ on:
     branches:
       - main
 
+# A new commit makes the running check of the same pull request, or of main, obsolete.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   actions: read
   security-events: write
@@ -17,7 +22,9 @@ permissions:
   pull-requests: write  # allow coverage comment
 
 jobs:
+  # GitHub links the existing code scanning alerts to this job id, so only the displayed name says what it does.
   docker-security-scan:
+    name: static-analysis
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -34,19 +41,9 @@ jobs:
           distribution: 'temurin'
           java-version: '25'
           cache: 'maven'
-      - name: Configure Docker Java client API version
-        run: echo "api.version=1.44" > ~/.docker-java.properties
-      - name: Build & test with Maven
-        run: mvn --batch-mode clean verify -DskipTests=false
-      - name: Upload Xray JUnit report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: xray-junit-${{ github.job }}
-          path: test-wallet-application/target/TEST-junit-jupiter.xml
-          if-no-files-found: warn
-          retention-days: 30
-          overwrite: true
+      # CodeQL reads the generated OpenAPI clients to resolve types, but reports no findings for them.
+      - name: Generate the OpenAPI clients
+        run: mvn --batch-mode generate-sources --projects test-wallet-library
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v4
         with:
@@ -71,3 +68,78 @@ jobs:
 #          scanners: vuln,config
 #          severity: CRITICAL,HIGH
 #          exit-code: 0
+
+  # The themes run on separate runners because the E2E tests of one run share a database and a MockServer.
+  e2e-tests:
+    name: e2e-tests (${{ matrix.theme }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - theme: did-signing
+            tests: '**/did_signing/**'
+          - theme: issuer
+            tests: '**/issuer/**'
+          - theme: verifier
+            tests: '**/verifier/**'
+          # The business flows and every other package, so that a new package is never forgotten.
+          - theme: flows
+            tests: '!**/did_signing/**,!**/issuer/**,!**/verifier/**'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: '25'
+          cache: 'maven'
+      - name: Configure Docker Java client API version
+        run: echo "api.version=1.44" > ~/.docker-java.properties
+      - name: Build & test this theme with Maven
+        run: mvn --batch-mode clean verify -Dtest='${{ matrix.tests }}' -Dsurefire.failIfNoSpecifiedTests=false
+      - name: Upload the reports of this theme
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-theme-${{ matrix.theme }}
+          path: |
+            test-wallet-application/target/TEST-junit-jupiter.xml
+            test-wallet-application/target/surefire-reports/TEST-*.xml
+          if-no-files-found: warn
+          retention-days: 5
+          overwrite: true
+
+  e2e-report:
+    runs-on: ubuntu-latest
+    needs: e2e-tests
+    if: ${{ !cancelled() }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: '25'
+      - name: Download the reports of all themes
+        uses: actions/download-artifact@v4
+        with:
+          pattern: e2e-theme-*
+          path: e2e-reports
+      - name: Combine the reports
+        run: >
+          java
+          test-wallet-library/src/test/java/ch/admin/bj/swiyu/swiyu_test_wallet/test_support/reporting/E2eReport.java
+          e2e-reports 4 e2e-report "$GITHUB_STEP_SUMMARY"
+      - name: Upload Xray JUnit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xray-junit-e2e-tests
+          path: e2e-report/TEST-junit-jupiter.xml
+          if-no-files-found: warn
+          retention-days: 30
+          overwrite: true

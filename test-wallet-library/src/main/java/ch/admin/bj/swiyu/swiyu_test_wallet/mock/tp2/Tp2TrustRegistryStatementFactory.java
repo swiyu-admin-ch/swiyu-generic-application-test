@@ -23,7 +23,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.*;
 
 // Each statement type has its own focused builder; aggregate metrics reflect the fixture catalog.
-@SuppressWarnings("PMD.CyclomaticComplexity")
+@SuppressWarnings({"PMD.CyclomaticComplexity", "PMD.CouplingBetweenObjects"})
 final class Tp2TrustRegistryStatementFactory {
 
     static final String TP2_PROFILE_VERSION = "swiss-profile-trust:1.0.0";
@@ -261,15 +261,19 @@ final class Tp2TrustRegistryStatementFactory {
     }
 
     String buildProtectedIssuanceTrustListStatement(String jti) {
+        return buildProtectedIssuanceTrustListStatement(jti, Duration.ofHours(1), PROTECTED_VCT_VALUES);
+    }
+
+    String buildProtectedIssuanceTrustListStatement(String jti, Duration lifetime, List<String> vctValues) {
         SignedJWT statement = new AccessiblePiTlsBuilder()
                 .withTrustRegistryMetadata(
                         trustKeyId(),
                         issuedAt(),
-                        expiresAt()
+                        expiresAt(lifetime)
                 )
                 .withStatus(0, trustStatusListUri())
                 .withJti(jti)
-                .withVctValues(PROTECTED_VCT_VALUES)
+                .withVctValues(vctValues)
                 .build();
 
         return sign(statement);
@@ -281,6 +285,10 @@ final class Tp2TrustRegistryStatementFactory {
 
     String buildProtectedIssuanceTrustList() {
         return buildProtectedIssuanceTrustListStatement(protectedIssuanceTrustListJti());
+    }
+
+    String buildProtectedIssuanceTrustList(Duration lifetime, List<String> vctValues) {
+        return buildProtectedIssuanceTrustListStatement(UUID.randomUUID().toString(), lifetime, vctValues);
     }
 
     String buildNonComplianceTrustList() {
@@ -319,6 +327,35 @@ final class Tp2TrustRegistryStatementFactory {
                 .build();
 
         return sign(statement);
+    }
+
+    String buildNonComplianceTrustList(Duration lifetime, List<String> nonCompliantActorDids) {
+        NcTlsBuilder builder = new AccessibleNcTlsBuilder()
+                .withTrustRegistryMetadata(
+                        trustKeyId(),
+                        issuedAt(),
+                        expiresAt(lifetime)
+                )
+                .withStatus(0, trustStatusListUri())
+                .withJti(UUID.randomUUID().toString());
+        for (String actorDid : nonCompliantActorDids) {
+            builder.addNonCompliantActor(nonCompliantActor(actorDid));
+        }
+
+        return sign(builder.build());
+    }
+
+    private NcTlsBuilder.NonCompliantActor nonCompliantActor(String actorDid) {
+        return new NcTlsBuilder.NonCompliantActorBuilder(
+                actorDid,
+                "2025-01-13T07:13:00Z",
+                "Mock non-compliant actor entry used by application tests.")
+                .addReason("de", "Mock non-compliant actor entry used by application tests. (DE)")
+                .addReason("en", "Mock non-compliant actor entry used by application tests. (EN)")
+                .addReason("fr-CH", "Mock non-compliant actor entry used by application tests. (FR)")
+                .addReason("it-CH", "Mock non-compliant actor entry used by application tests. (IT)")
+                .addReason("rm-CH", "Mock non-compliant actor entry used by application tests. (RM)")
+                .build();
     }
 
     String buildTrustStatusListJwt() {

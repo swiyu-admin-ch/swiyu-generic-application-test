@@ -6,6 +6,7 @@ import ch.admin.bj.swiyu.gen.issuer.model.CredentialWithDeeplinkResponse;
 import ch.admin.bj.swiyu.swiyu_test_wallet.BaseTest;
 import ch.admin.bj.swiyu.swiyu_test_wallet.CompleteEnvironmentTestConfiguration;
 import ch.admin.bj.swiyu.swiyu_test_wallet.config.IssuerMetadataFixtures;
+import ch.admin.bj.swiyu.swiyu_test_wallet.did_signing.DidSigningFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.IssuerHandle;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.IssuerRuntimeFactory;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.IssuerVariant;

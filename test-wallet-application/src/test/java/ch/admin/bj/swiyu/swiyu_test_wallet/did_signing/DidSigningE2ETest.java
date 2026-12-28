@@ -1,4 +1,4 @@
-package ch.admin.bj.swiyu.swiyu_test_wallet.flows;
+package ch.admin.bj.swiyu.swiyu_test_wallet.did_signing;
 
 import app.getxray.xray.junit.customjunitxml.annotations.XrayTest;
 import ch.admin.bj.swiyu.gen.issuer.model.CredentialStatusType;
@@ -19,6 +19,7 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.environment.VerifierVariant;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialConfigurationFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialSubjectFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.TestConstants;
+import ch.admin.bj.swiyu.swiyu_test_wallet.flows.PublishedDidKeys;
 import ch.admin.bj.swiyu.swiyu_test_wallet.issuer.IssuerConfig;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.api_error.ApiErrorAssert;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
@@ -35,6 +36,7 @@ import org.bouncycastle.asn1.sec.ECPrivateKey;
 import org.bouncycastle.asn1.x9.X9ObjectIdentifiers;
 import org.bouncycastle.util.io.pem.PemObject;
 import org.bouncycastle.util.io.pem.PemWriter;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Tag;
@@ -58,8 +60,8 @@ import java.text.ParseException;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
-import static ch.admin.bj.swiyu.swiyu_test_wallet.flows.DidSigningFixtures.compactJwt;
-import static ch.admin.bj.swiyu.swiyu_test_wallet.flows.DidSigningFixtures.statusUpload;
+import static ch.admin.bj.swiyu.swiyu_test_wallet.did_signing.DidSigningFixtures.compactJwt;
+import static ch.admin.bj.swiyu.swiyu_test_wallet.did_signing.DidSigningFixtures.statusUpload;
 import static ch.admin.bj.swiyu.swiyu_test_wallet.test_support.verification_result.CredentialEvaluationAssert.assertEvaluation;
 import static ch.admin.bj.swiyu.swiyu_test_wallet.test_support.verification_result.TokenStatusListValues.REVOKED;
 import static ch.admin.bj.swiyu.swiyu_test_wallet.test_support.verification_result.TokenStatusListValues.VALID;
@@ -81,10 +83,22 @@ class DidSigningE2ETest extends BaseTest {
     @Autowired
     private VerifierRuntimeFactory verifierRuntimeFactory;
 
+    private record SigningKeys(String status, String credential) { }
+
+    // Tests with the same signing algorithms share one container. Each test owns its offer and verification.
+    private final RunningContainers<SigningKeys, IssuerHandle> issuers = new RunningContainers<>(IssuerHandle::container);
+    private final RunningContainers<String, VerifierHandle> verifiers = new RunningContainers<>(VerifierHandle::container);
+
     @AfterEach
     void restoreDefaultStatusList() {
         // Starting a temporary Issuer also makes its list the registry's default for renewal requests.
         mockServices.setCurrentStatusList(issuerConfig.getIssuerDid(), getCurrentStatusList().getStatusRegistryUrl());
+    }
+
+    @AfterAll
+    void stopSigningContainers() {
+        issuers.stopAll();
+        verifiers.stopAll();
     }
 
     @ParameterizedTest(name = "{0} Issuer metadata and SD-JWT")
@@ -104,48 +118,45 @@ class DidSigningE2ETest extends BaseTest {
     void credentialIssuance_whenAssertionKeyIsConfigured_thenWalletVerifiesMetadataAndCredential(
             final String algorithm) throws Exception {
         // Given
-        final var issuer = startIssuer("ES256", algorithm);
-        final var container = issuer.container();
-        try (container) {
-            final var signer = resolveSigner(issuer.config().getIssuerAssertKeyId(), "assertionMethod");
-            assertThat(signer.publicKey().getAlgorithm())
-                    .isEqualTo(JWSAlgorithm.parse(algorithm));
-            wallet.useIssuer(issuer);
-            wallet.setProfile(WalletProfile.swiss().withSignedMetadataPreferred(true));
-            wallet.setTrustedIssuerMetadataSigner(signer);
-            wallet.setTrustedCredentialSigner(signer);
-            final var configuration = CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT;
-            final var claims = CredentialSubjectFixtures.completeEmployeeProfile();
-            final var offer = issuer.manager().createCredentialOffer(configuration, claims);
+        final var issuer = runningIssuer("ES256", algorithm);
+        final var signer = resolveSigner(issuer.config().getIssuerAssertKeyId(), "assertionMethod");
+        assertThat(signer.publicKey().getAlgorithm())
+                .isEqualTo(JWSAlgorithm.parse(algorithm));
+        wallet.useIssuer(issuer);
+        wallet.setProfile(WalletProfile.swiss().withSignedMetadataPreferred(true));
+        wallet.setTrustedIssuerMetadataSigner(signer);
+        wallet.setTrustedCredentialSigner(signer);
+        final var configuration = CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT;
+        final var claims = CredentialSubjectFixtures.completeEmployeeProfile();
+        final var offer = issuer.manager().createCredentialOffer(configuration, claims);
 
-            // When
-            final var globalUri = URI.create(TestConstants.ISSUER_URL + "/.well-known/openid-credential-issuer");
-            final var globalMetadata = restClient.get()
-                    .uri(issuer.serviceLocation().getContextualizedUri(globalUri))
-                    .accept(MediaType.parseMediaType("application/jwt"))
-                    .retrieve().body(String.class);
-            final var globalJwt = signer.verify(globalMetadata,
-                    "openidvci-issuer-metadata+jwt", "swiss-profile-issuance:1.0.0");
-            final var entry = wallet.collectOffer(toUri(offer.getOfferDeeplink()), 1);
+        // When
+        final var globalUri = URI.create(TestConstants.ISSUER_URL + "/.well-known/openid-credential-issuer");
+        final var globalMetadata = restClient.get()
+                .uri(issuer.serviceLocation().getContextualizedUri(globalUri))
+                .accept(MediaType.parseMediaType("application/jwt"))
+                .retrieve().body(String.class);
+        final var globalJwt = signer.verify(globalMetadata,
+                "openidvci-issuer-metadata+jwt", "swiss-profile-issuance:1.0.0");
+        final var entry = wallet.collectOffer(toUri(offer.getOfferDeeplink()), 1);
 
-            // Then
-            assertThat(globalJwt.getJWTClaimsSet().getSubject())
-                    .isEqualTo(TestConstants.ISSUER_URL);
-            assertThat(globalJwt.getJWTClaimsSet().getStringClaim("credential_issuer"))
-                    .isEqualTo(TestConstants.ISSUER_URL);
-            assertThat(entry.getIssuerMetadata().getCredentialConfigurationsSupported().get(configuration)
-                    .getCredentialSigningAlgValuesSupported())
-                    .containsExactly(algorithm);
-            SdJwtBatchAssert.assertThat(entry.getIssuedCredentials())
-                    .hasBatchSize(1)
-                    .allHaveExactlyInAnyOrderDisclosures(claims);
-            final var credential = SignedJWT.parse(entry.getVerifiableCredential(0).split("~", 2)[0]);
-            assertThat(credential.getHeader().getAlgorithm().getName())
-                    .isEqualTo(algorithm);
-            assertThat(credential.getHeader().getKeyID())
-                    .isEqualTo(signer.keyId());
-            issuer.manager().verifyStatus(offer.getManagementId(), CredentialStatusType.ISSUED);
-        }
+        // Then
+        assertThat(globalJwt.getJWTClaimsSet().getSubject())
+                .isEqualTo(TestConstants.ISSUER_URL);
+        assertThat(globalJwt.getJWTClaimsSet().getStringClaim("credential_issuer"))
+                .isEqualTo(TestConstants.ISSUER_URL);
+        assertThat(entry.getIssuerMetadata().getCredentialConfigurationsSupported().get(configuration)
+                .getCredentialSigningAlgValuesSupported())
+                .containsExactly(algorithm);
+        SdJwtBatchAssert.assertThat(entry.getIssuedCredentials())
+                .hasBatchSize(1)
+                .allHaveExactlyInAnyOrderDisclosures(claims);
+        final var credential = SignedJWT.parse(entry.getVerifiableCredential(0).split("~", 2)[0]);
+        assertThat(credential.getHeader().getAlgorithm().getName())
+                .isEqualTo(algorithm);
+        assertThat(credential.getHeader().getKeyID())
+                .isEqualTo(signer.keyId());
+        issuer.manager().verifyStatus(offer.getManagementId(), CredentialStatusType.ISSUED);
     }
 
     @ParameterizedTest(name = "{0} Issuer status list")
@@ -163,35 +174,32 @@ class DidSigningE2ETest extends BaseTest {
     @Tag(ReportingTags.UCI_S1_CREATE_STATUS_LIST)
     void statusList_whenRepublished_thenBothUploadsVerifyWithStatusKey(final String algorithm) throws Exception {
         // Given
-        final var issuer = startIssuer(algorithm, "ES256");
-        final var container = issuer.container();
-        try (container) {
-            final var signer = resolveSigner(issuer.config().getIssuerAuthKeyId(), "authentication");
-            assertThat(signer.publicKey().getAlgorithm())
-                    .isEqualTo(JWSAlgorithm.parse(algorithm));
-            final var list = issuer.statusList();
-            final var upload = statusUpload(list.getStatusRegistryUrl());
-            await().untilAsserted(() -> assertThat(mockServerClient.retrieveRecordedRequests(upload))
-                    .isNotEmpty());
-            final var initial = mockServerClient.retrieveRecordedRequests(upload);
+        final var issuer = runningIssuer(algorithm, "ES256");
+        final var signer = resolveSigner(issuer.config().getIssuerAuthKeyId(), "authentication");
+        assertThat(signer.publicKey().getAlgorithm())
+                .isEqualTo(JWSAlgorithm.parse(algorithm));
+        final var list = issuer.statusList();
+        final var upload = statusUpload(list.getStatusRegistryUrl());
+        await().untilAsserted(() -> assertThat(mockServerClient.retrieveRecordedRequests(upload))
+                .isNotEmpty());
+        final var initial = mockServerClient.retrieveRecordedRequests(upload);
 
-            // When
-            issuer.manager().updateStatusListRegistryEntry(list.getId(), new StatusListUpdate());
+        // When
+        issuer.manager().updateStatusListRegistryEntry(list.getId(), new StatusListUpdate());
 
-            // Then inspect the Issuer's PUTs. The mock signs its own GET responses.
-            await().untilAsserted(() -> assertThat(mockServerClient.retrieveRecordedRequests(upload))
-                    .hasSizeGreaterThan(initial.length));
-            final var uploads = mockServerClient.retrieveRecordedRequests(upload);
-            for (var publication : new HttpRequest[]{initial[0], uploads[initial.length]}) {
-                final var token = signer.verify(compactJwt(publication), "statuslist+jwt", "swiss-profile-vc:1.0.0");
-                final var claims = token.getJWTClaimsSet();
-                assertThat(claims.getSubject())
-                        .isEqualTo(list.getStatusRegistryUrl());
-                assertThat(claims.getExpirationTime())
-                        .isNotNull();
-                assertThat(claims.getJSONObjectClaim("status_list"))
-                        .containsKeys("bits", "lst");
-            }
+        // Then inspect the Issuer's PUTs. The mock signs its own GET responses.
+        await().untilAsserted(() -> assertThat(mockServerClient.retrieveRecordedRequests(upload))
+                .hasSizeGreaterThan(initial.length));
+        final var uploads = mockServerClient.retrieveRecordedRequests(upload);
+        for (var publication : new HttpRequest[]{initial[0], uploads[initial.length]}) {
+            final var token = signer.verify(compactJwt(publication), "statuslist+jwt", "swiss-profile-vc:1.0.0");
+            final var claims = token.getJWTClaimsSet();
+            assertThat(claims.getSubject())
+                    .isEqualTo(list.getStatusRegistryUrl());
+            assertThat(claims.getExpirationTime())
+                    .isNotNull();
+            assertThat(claims.getJSONObjectClaim("status_list"))
+                    .containsKeys("bits", "lst");
         }
     }
 
@@ -211,34 +219,29 @@ class DidSigningE2ETest extends BaseTest {
     @Tag(ReportingTags.UCV_O1A_CREATE_SIGNED_REQUEST_OBJECT)
     void requestObject_whenAuthenticationKeyIsConfigured_thenWalletVerifiesAndResponds(
             final String algorithm) throws Exception {
-        DidSigningFixtures.skipEd25519RequestObjectSigning(algorithm);
-
         // Given
         wallet.setProfile(WalletProfile.swiss());
         final var offer = issuerManager.createCredentialOffer(CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT,
                 CredentialSubjectFixtures.completeEmployeeProfile());
         final var entry = wallet.collectOffer(toUri(offer.getOfferDeeplink()), 1);
-        final var verifier = startVerifier(algorithm);
-        final var container = verifier.container();
-        try (container) {
-            final var signer = resolveSigner(verifier.config().getVerifierAuthKeyId(), "authentication");
-            assertThat(signer.publicKey().getAlgorithm())
-                    .isEqualTo(JWSAlgorithm.parse(algorithm));
-            wallet.useVerifier(verifier);
-            final var verification = verifier.manager().verificationRequest()
-                    .acceptedIssuerDid(issuerConfig.getIssuerDid())
-                    .withDCQL().jwtSecure().encrypted()
-                    .createManagementResponse();
+        final var verifier = runningVerifier(algorithm);
+        final var signer = resolveSigner(verifier.config().getVerifierAuthKeyId(), "authentication");
+        assertThat(signer.publicKey().getAlgorithm())
+                .isEqualTo(JWSAlgorithm.parse(algorithm));
+        wallet.useVerifier(verifier);
+        final var verification = verifier.manager().verificationRequest()
+                .acceptedIssuerDid(issuerConfig.getIssuerDid())
+                .withDCQL().jwtSecure().encrypted()
+                .createManagementResponse();
 
-            // When
-            final var request = wallet.getVerifiedVerificationRequest(verification.getVerificationDeeplink(), signer);
-            final var presentation = wallet.createMatchingPresentation(request, entry.heldCredentials());
+        // When
+        final var request = wallet.getVerifiedVerificationRequest(verification.getVerificationDeeplink(), signer);
+        final var presentation = wallet.createMatchingPresentation(request, entry.heldCredentials());
 
-            // Then
-            assertThat(wallet.respondToVerifiedRequest(request, presentation).getStatusCode().is2xxSuccessful())
-                    .isTrue();
-            verifier.manager().verifyState(verification.getId(), VerificationStatus.SUCCESS);
-        }
+        // Then
+        assertThat(wallet.respondToVerifiedRequest(request, presentation).getStatusCode().is2xxSuccessful())
+                .isTrue();
+        verifier.manager().verifyState(verification.getId(), VerificationStatus.SUCCESS);
     }
 
     @ParameterizedTest(name = "Issuer {0}, Verifier {1}")
@@ -259,72 +262,64 @@ class DidSigningE2ETest extends BaseTest {
     @Tag(ReportingTags.UCV_O2C_CHECK_VC_STATUS_IN_REGISTRY)
     void presentation_whenIssuerRevokesCredential_thenVerifierReadsSignedStatusChange(
             final String issuerAlgorithm, final String verifierAlgorithm) throws Exception {
-        DidSigningFixtures.skipEd25519RequestObjectSigning(verifierAlgorithm);
-
         // Given each component owns a separate DID. Only the Issuer signs the status tokens served by the registry.
-        final var issuer = startIssuer(issuerAlgorithm, issuerAlgorithm);
-        final var issuerRuntime = issuer.container();
-        try (issuerRuntime) {
-            final var verifier = startVerifier(verifierAlgorithm);
-            final var verifierRuntime = verifier.container();
-            try (verifierRuntime) {
-                wallet.useComponents(issuer, verifier);
-                wallet.setProfile(WalletProfile.swiss().withSignedMetadataPreferred(true));
-                final String issuerDid = issuer.config().getIssuerDid();
-                final var assertionKey = resolveSigner(issuer.config().getIssuerAssertKeyId(), "assertionMethod");
-                final var statusKey = resolveSigner(issuer.config().getIssuerAuthKeyId(), "authentication");
-                final var requestKey = resolveSigner(verifier.config().getVerifierAuthKeyId(), "authentication");
-                assertThat(assertionKey.publicKey().getAlgorithm())
-                        .isEqualTo(JWSAlgorithm.parse(issuerAlgorithm));
-                assertThat(statusKey.publicKey().getAlgorithm())
-                        .isEqualTo(JWSAlgorithm.parse(issuerAlgorithm));
-                assertThat(statusKey.publicKey().computeThumbprint())
-                        .isNotEqualTo(assertionKey.publicKey().computeThumbprint());
-                assertThat(requestKey.publicKey().getAlgorithm())
-                        .isEqualTo(JWSAlgorithm.parse(verifierAlgorithm));
-                wallet.setTrustedIssuerMetadataSigner(assertionKey);
-                wallet.setTrustedCredentialSigner(assertionKey);
-                final String statusUri = issuer.statusList().getStatusRegistryUrl();
-                mockServices.serveOriginalStatusListToken(statusUri);
-                final var offer = issuer.manager().createCredentialOffer(CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT,
-                        CredentialSubjectFixtures.completeEmployeeProfile());
-                final var entry = wallet.collectOffer(toUri(offer.getOfferDeeplink()), 1);
-                issuer.manager().verifyStatus(offer.getManagementId(), CredentialStatusType.ISSUED);
-                final String credential = entry.getVerifiableCredential(0).split("~", 2)[0];
-                final var status = JwtSupport.decodePayloadToJsonNode(credential).path("status").path("status_list");
-                assertThat(status.path("uri").asString())
-                        .isEqualTo(statusUri);
-                final var upload = statusUpload(statusUri);
-                final var retrieval = request().withMethod("GET").withPath(Pattern.quote(URI.create(statusUri).getPath()));
-                final var current = readPublishedStatus(statusUri, statusKey);
-                assertThat(current.getJWTClaimsSet().getSubject())
-                        .isEqualTo(statusUri);
-                final int reads = mockServerClient.retrieveRecordedRequests(retrieval).length;
-                final var first = present(entry, issuerDid, verifier, requestKey);
-                final var valid = verifier.manager().verifyState(first.getId(), VerificationStatus.SUCCESS);
-                assertEvaluation(valid, DEFAULT_CREDENTIAL_ID, true, VALID);
-                assertThat(mockServerClient.retrieveRecordedRequests(retrieval))
-                        .hasSizeGreaterThan(reads);
+        final var issuer = runningIssuer(issuerAlgorithm, issuerAlgorithm);
+        final var verifier = runningVerifier(verifierAlgorithm);
+        wallet.useComponents(issuer, verifier);
+        wallet.setProfile(WalletProfile.swiss().withSignedMetadataPreferred(true));
+        final String issuerDid = issuer.config().getIssuerDid();
+        final var assertionKey = resolveSigner(issuer.config().getIssuerAssertKeyId(), "assertionMethod");
+        final var statusKey = resolveSigner(issuer.config().getIssuerAuthKeyId(), "authentication");
+        final var requestKey = resolveSigner(verifier.config().getVerifierAuthKeyId(), "authentication");
+        assertThat(assertionKey.publicKey().getAlgorithm())
+                .isEqualTo(JWSAlgorithm.parse(issuerAlgorithm));
+        assertThat(statusKey.publicKey().getAlgorithm())
+                .isEqualTo(JWSAlgorithm.parse(issuerAlgorithm));
+        assertThat(statusKey.publicKey().computeThumbprint())
+                .isNotEqualTo(assertionKey.publicKey().computeThumbprint());
+        assertThat(requestKey.publicKey().getAlgorithm())
+                .isEqualTo(JWSAlgorithm.parse(verifierAlgorithm));
+        wallet.setTrustedIssuerMetadataSigner(assertionKey);
+        wallet.setTrustedCredentialSigner(assertionKey);
+        final String statusUri = issuer.statusList().getStatusRegistryUrl();
+        mockServices.serveOriginalStatusListToken(statusUri);
+        final var offer = issuer.manager().createCredentialOffer(CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT,
+                CredentialSubjectFixtures.completeEmployeeProfile());
+        final var entry = wallet.collectOffer(toUri(offer.getOfferDeeplink()), 1);
+        issuer.manager().verifyStatus(offer.getManagementId(), CredentialStatusType.ISSUED);
+        final String credential = entry.getVerifiableCredential(0).split("~", 2)[0];
+        final var status = JwtSupport.decodePayloadToJsonNode(credential).path("status").path("status_list");
+        assertThat(status.path("uri").asString())
+                .isEqualTo(statusUri);
+        final var upload = statusUpload(statusUri);
+        final var retrieval = request().withMethod("GET").withPath(Pattern.quote(URI.create(statusUri).getPath()));
+        final var current = readPublishedStatus(statusUri, statusKey);
+        assertThat(current.getJWTClaimsSet().getSubject())
+                .isEqualTo(statusUri);
+        final int reads = mockServerClient.retrieveRecordedRequests(retrieval).length;
+        final var first = present(entry, issuerDid, verifier, requestKey);
+        final var valid = verifier.manager().verifyState(first.getId(), VerificationStatus.SUCCESS);
+        assertEvaluation(valid, DEFAULT_CREDENTIAL_ID, true, VALID);
+        assertThat(mockServerClient.retrieveRecordedRequests(retrieval))
+                .hasSizeGreaterThan(reads);
 
-                // When
-                final int previousUploads = mockServerClient.retrieveRecordedRequests(upload).length;
-                issuer.manager().updateState(offer.getManagementId(), UpdateCredentialStatusRequestType.REVOKED);
-                issuer.manager().verifyStatus(offer.getManagementId(), CredentialStatusType.REVOKED);
-                await().untilAsserted(() -> assertThat(mockServerClient.retrieveRecordedRequests(upload))
-                        .hasSizeGreaterThan(previousUploads));
-                final var updated = readPublishedStatus(statusUri, statusKey);
-                assertThat(updated.getJWTClaimsSet().getSubject())
-                        .isEqualTo(statusUri);
-                assertThat(updated.getJWTClaimsSet().getJSONObjectClaim("status_list").get("lst"))
-                        .isNotEqualTo(current.getJWTClaimsSet().getJSONObjectClaim("status_list").get("lst"));
-                final var second = present(entry, issuerDid, verifier, requestKey);
+        // When
+        final int previousUploads = mockServerClient.retrieveRecordedRequests(upload).length;
+        issuer.manager().updateState(offer.getManagementId(), UpdateCredentialStatusRequestType.REVOKED);
+        issuer.manager().verifyStatus(offer.getManagementId(), CredentialStatusType.REVOKED);
+        await().untilAsserted(() -> assertThat(mockServerClient.retrieveRecordedRequests(upload))
+                .hasSizeGreaterThan(previousUploads));
+        final var updated = readPublishedStatus(statusUri, statusKey);
+        assertThat(updated.getJWTClaimsSet().getSubject())
+                .isEqualTo(statusUri);
+        assertThat(updated.getJWTClaimsSet().getJSONObjectClaim("status_list").get("lst"))
+                .isNotEqualTo(current.getJWTClaimsSet().getJSONObjectClaim("status_list").get("lst"));
+        final var second = present(entry, issuerDid, verifier, requestKey);
 
-                // Then
-                final var revoked = verifier.manager().verifyState(second.getId(), VerificationStatus.FAILED);
-                assertEvaluation(revoked, DEFAULT_CREDENTIAL_ID, false, REVOKED);
-                verifier.manager().verifyState(first.getId(), VerificationStatus.SUCCESS);
-            }
-        }
+        // Then
+        final var revoked = verifier.manager().verifyState(second.getId(), VerificationStatus.FAILED);
+        assertEvaluation(revoked, DEFAULT_CREDENTIAL_ID, false, REVOKED);
+        verifier.manager().verifyState(first.getId(), VerificationStatus.SUCCESS);
     }
 
     @Test
@@ -397,50 +392,48 @@ class DidSigningE2ETest extends BaseTest {
     @Tag(ReportingTags.UCV_O2C_CHECK_VC_STATUS_IN_REGISTRY)
     void presentation_whenStatusSignatureIsInvalid_thenVerifierRejectsTheToken(final String algorithm) throws Exception {
         // Given
-        final var issuer = startIssuer(algorithm, algorithm);
-        try (var _ = issuer.container()) {
-            wallet.useIssuer(issuer);
-            wallet.setProfile(WalletProfile.swiss().withSignedMetadataPreferred(true));
-            final var did = issuer.config().getIssuerDid();
-            final var assertion = resolveSigner(issuer.config().getIssuerAssertKeyId(), "assertionMethod");
-            final var status = resolveSigner(issuer.config().getIssuerAuthKeyId(), "authentication");
-            final var authentication = resolveSigner(verifierConfig.getVerifierAuthKeyId(), "authentication");
-            wallet.setTrustedIssuerMetadataSigner(assertion);
-            wallet.setTrustedCredentialSigner(assertion);
-            final var uri = issuer.statusList().getStatusRegistryUrl();
-            mockServices.serveOriginalStatusListToken(uri);
-            final var offer = issuer.manager().createCredentialOffer(CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT,
-                    CredentialSubjectFixtures.completeEmployeeProfile());
-            final var entry = wallet.collectOffer(toUri(offer.getOfferDeeplink()), 1);
-            final var uploads = mockServerClient.retrieveRecordedRequests(statusUpload(uri));
-            assertThat(uploads).isNotEmpty();
-            final var original = readPublishedStatus(uri, status);
-            assertThat(original.serialize()).isEqualTo(compactJwt(uploads[uploads.length - 1]));
-            final var verification = verifierManager.verificationRequest().acceptedIssuerDid(did)
-                    .withDCQL().jwtSecure().encrypted().createManagementResponse();
-            final var signedRequest = wallet.getVerifiedVerificationRequest(verification.getVerificationDeeplink(),
-                    authentication);
-            final var presentation = wallet.createMatchingPresentation(signedRequest, entry.heldCredentials());
-            final var retrieval = request().withMethod("GET").withPath(Pattern.quote(URI.create(uri).getPath()));
+        final var issuer = runningIssuer(algorithm, algorithm);
+        wallet.useIssuer(issuer);
+        wallet.setProfile(WalletProfile.swiss().withSignedMetadataPreferred(true));
+        final var did = issuer.config().getIssuerDid();
+        final var assertion = resolveSigner(issuer.config().getIssuerAssertKeyId(), "assertionMethod");
+        final var status = resolveSigner(issuer.config().getIssuerAuthKeyId(), "authentication");
+        final var authentication = resolveSigner(verifierConfig.getVerifierAuthKeyId(), "authentication");
+        wallet.setTrustedIssuerMetadataSigner(assertion);
+        wallet.setTrustedCredentialSigner(assertion);
+        final var uri = issuer.statusList().getStatusRegistryUrl();
+        mockServices.serveOriginalStatusListToken(uri);
+        final var offer = issuer.manager().createCredentialOffer(CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT,
+                CredentialSubjectFixtures.completeEmployeeProfile());
+        final var entry = wallet.collectOffer(toUri(offer.getOfferDeeplink()), 1);
+        final var uploads = mockServerClient.retrieveRecordedRequests(statusUpload(uri));
+        assertThat(uploads).isNotEmpty();
+        final var original = readPublishedStatus(uri, status);
+        assertThat(original.serialize()).isEqualTo(compactJwt(uploads[uploads.length - 1]));
+        final var verification = verifierManager.verificationRequest().acceptedIssuerDid(did)
+                .withDCQL().jwtSecure().encrypted().createManagementResponse();
+        final var signedRequest = wallet.getVerifiedVerificationRequest(verification.getVerificationDeeplink(),
+                authentication);
+        final var presentation = wallet.createMatchingPresentation(signedRequest, entry.heldCredentials());
+        final var retrieval = request().withMethod("GET").withPath(Pattern.quote(URI.create(uri).getPath()));
 
-            // When
-            mockServices.enableCorruptStatusListSignature();
-            assertThrows(IllegalStateException.class, () -> readPublishedStatus(uri, status));
-            final int reads = mockServerClient.retrieveRecordedRequests(retrieval).length;
-            final var error = assertThrows(HttpClientErrorException.class,
-                    () -> wallet.respondToVerifiedRequest(signedRequest, presentation));
+        // When
+        mockServices.enableCorruptStatusListSignature();
+        assertThrows(IllegalStateException.class, () -> readPublishedStatus(uri, status));
+        final int reads = mockServerClient.retrieveRecordedRequests(retrieval).length;
+        final var error = assertThrows(HttpClientErrorException.class,
+                () -> wallet.respondToVerifiedRequest(signedRequest, presentation));
 
-            // Then
-            final var expected = VerificationErrorResponseCode.UNRESOLVABLE_STATUS_LIST;
-            ApiErrorAssert.assertThat(error).hasStatus(400).hasError("invalid_transaction_data")
-                    .hasDetail(expected.getValue()).hasErrorCode(expected.getValue());
-            assertThat(mockServerClient.retrieveRecordedRequests(retrieval)).hasSizeGreaterThan(reads);
-            final var result = verifierManager.verifyState(verification.getId(), VerificationStatus.FAILED);
-            assertThat(result.getWalletResponse().getErrorCode()).isEqualTo(expected);
-            assertThat(result.getWalletResponse().getCredentialSubjectData()).isNullOrEmpty();
-            mockServices.disableCorruptStatusListSignature();
-            assertThat(readPublishedStatus(uri, status).serialize()).isEqualTo(original.serialize());
-        }
+        // Then
+        final var expected = VerificationErrorResponseCode.UNRESOLVABLE_STATUS_LIST;
+        ApiErrorAssert.assertThat(error).hasStatus(400).hasError("invalid_transaction_data")
+                .hasDetail(expected.getValue()).hasErrorCode(expected.getValue());
+        assertThat(mockServerClient.retrieveRecordedRequests(retrieval)).hasSizeGreaterThan(reads);
+        final var result = verifierManager.verifyState(verification.getId(), VerificationStatus.FAILED);
+        assertThat(result.getWalletResponse().getErrorCode()).isEqualTo(expected);
+        assertThat(result.getWalletResponse().getCredentialSubjectData()).isNullOrEmpty();
+        mockServices.disableCorruptStatusListSignature();
+        assertThat(readPublishedStatus(uri, status).serialize()).isEqualTo(original.serialize());
     }
 
     private IssuerConfig sec1Identity(final boolean includePublicKey) throws NoSuchAlgorithmException, IOException {
@@ -478,6 +471,16 @@ class DidSigningE2ETest extends BaseTest {
                         URI.create(uri).getPath()))
                 .retrieve().body(String.class);
         return signer.verify(jwt, "statuslist+jwt", "swiss-profile-vc:1.0.0");
+    }
+
+    private IssuerHandle runningIssuer(final String statusAlgorithm, final String credentialAlgorithm)
+            throws NoSuchAlgorithmException {
+        return issuers.get(new SigningKeys(statusAlgorithm, credentialAlgorithm),
+                () -> startIssuer(statusAlgorithm, credentialAlgorithm));
+    }
+
+    private VerifierHandle runningVerifier(final String algorithm) throws NoSuchAlgorithmException {
+        return verifiers.get(algorithm, () -> startVerifier(algorithm));
     }
 
     private IssuerHandle startIssuer(final String statusAlgorithm, final String credentialAlgorithm)

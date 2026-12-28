@@ -60,7 +60,8 @@ import static org.mockserver.model.HttpResponse.response;
 @UseVerifiers(VerifierVariant.CACHED)
 class VerifierResolverCacheE2ETest extends BaseTest {
 
-    private static final Duration VERIFIER_RESOLVER_CACHE_WAIT = Duration.ofSeconds(10);
+    // Extra time for the Verifier to drop an expired entry, also on a slow runner.
+    private static final Duration CACHE_EXPIRY_MARGIN = Duration.ofSeconds(2);
     private static final Duration TP2_TRUST_STATEMENT_CACHE_TTL = Duration.ofSeconds(5);
 
     @Autowired
@@ -83,7 +84,8 @@ class VerifierResolverCacheE2ETest extends BaseTest {
     @Tag(ReportingTags.UCV_O2A_VERIFY_PRESENTATION_SUBMISSION_AND_SD_JWT_CREDENTIAL)
     void verification_whenJwkCacheTtlExpires_thenTamperedIssuerDidLogIsResolvedAndCredentialRejected() {
         // Given
-        awaitResolverCacheTtlBoundary();
+        final Duration keyCacheLifetime = Duration.ofMillis(verifierImageConfig.getJwkCacheTtlMillis());
+        awaitCacheExpiry(keyCacheLifetime);
         final WalletBatchEntry batchEntry = issueBoundCredential();
         final int didRequestsBefore = issuerDidDocumentRequests();
 
@@ -99,7 +101,7 @@ class VerifierResolverCacheE2ETest extends BaseTest {
 
             // When
             mockServices.replaceDidLog(issuerConfig.getIssuerDid(), didLogWithTamperedAssertionKey());
-            awaitResolverCacheTtlBoundary();
+            awaitCacheExpiry(keyCacheLifetime);
             final RejectedVerification rejectedVerification = presentCredentialWithAcceptedIssuerExpectingHttpError(
                     batchEntry
             );
@@ -187,7 +189,7 @@ class VerifierResolverCacheE2ETest extends BaseTest {
                     .isEqualTo(trustRequestsAfterFirstVerification);
 
             // When: the cache TTL expires while the original idTS itself is still valid.
-            awaitResolverCacheTtlBoundary();
+            awaitCacheExpiry(TP2_TRUST_STATEMENT_CACHE_TTL);
             final ManagementResponse verification = trustedVerifier.verificationRequest()
                     .withDCQL()
                     .encrypted()
@@ -361,12 +363,13 @@ class VerifierResolverCacheE2ETest extends BaseTest {
         throw new IllegalStateException("Issuer assertion key not found in DID log");
     }
 
-    private void awaitResolverCacheTtlBoundary() {
-        final Instant cacheBoundary = Instant.now().plus(VERIFIER_RESOLVER_CACHE_WAIT);
+    private void awaitCacheExpiry(final Duration cacheLifetime) {
+        final Duration wait = cacheLifetime.plus(CACHE_EXPIRY_MARGIN);
+        final Instant cacheBoundary = Instant.now().plus(wait);
 
         await()
                 .pollInterval(Duration.ofMillis(100))
-                .atMost(VERIFIER_RESOLVER_CACHE_WAIT.plusSeconds(1))
+                .atMost(wait.plusSeconds(1))
                 .until(() -> Instant.now().isAfter(cacheBoundary));
     }
 

@@ -7,6 +7,7 @@ import ch.admin.bj.swiyu.gen.verifier.model.VerificationErrorResponseCode;
 import ch.admin.bj.swiyu.gen.verifier.model.VerificationStatus;
 import ch.admin.bj.swiyu.swiyu_test_wallet.BaseTest;
 import ch.admin.bj.swiyu.swiyu_test_wallet.config.IssuerMetadataFixtures;
+import ch.admin.bj.swiyu.swiyu_test_wallet.did_signing.DidSigningFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.IssuerHandle;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.IssuerRuntimeFactory;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.IssuerVariant;

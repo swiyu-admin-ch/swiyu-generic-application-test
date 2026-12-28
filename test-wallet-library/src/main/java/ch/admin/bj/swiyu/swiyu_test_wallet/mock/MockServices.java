@@ -121,14 +121,32 @@ public class MockServices {
                 mockServer.getHost(),
                 mockServer.getServerPort());
 
+        registerGlobalRoutes(mockServerClient);
+
+        return mockServerClient;
+    }
+
+    /**
+     * Resets MockServer state and re-registers the routes that do not depend on the test environment.
+     *
+     * <p>MockServer response-callback expectations use one WebSocket client each, and a client reconnects after the
+     * server unregisters it when an expectation is cleared. Those reconnected clients stay registered without an
+     * expectation, eventually fill {@code maxWebSocketExpectations} and evict the global routes, leaving them answering
+     * 404 with an empty body. {@link MockServerClient#reset()} stops every callback client before clearing the server,
+     * so the clients cannot reconnect and the tests start each class with a bounded set of callback connections.
+     */
+    public void resetMockServerRoutes(final MockServerClient mockServerClient) {
+        mockServerClient.reset();
+        registerGlobalRoutes(mockServerClient);
+    }
+
+    private void registerGlobalRoutes(final MockServerClient mockServerClient) {
         statusRegistry.registerRoutes(mockServerClient);
         didLogs.registerRoutes(mockServerClient);
         oauthToken.registerRoutes(mockServerClient);
         callbackSink.registerRoutes(mockServerClient);
         renewalService.registerRoutes(mockServerClient);
         legacyTrustStatements.registerRoutes(mockServerClient);
-
-        return mockServerClient;
     }
 
     public void registerIssuer(final IssuerConfig issuerConfig) {
