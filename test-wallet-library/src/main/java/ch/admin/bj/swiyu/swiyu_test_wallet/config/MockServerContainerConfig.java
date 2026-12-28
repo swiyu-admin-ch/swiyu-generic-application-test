@@ -22,6 +22,8 @@ public class MockServerContainerConfig {
                 "MOCKSERVER_SSL_SUBJECT_ALTERNATIVE_NAME_DOMAINS",
                 "localhost,mockserver,untrusted-registry"
         );
+        // Exposes WEBSOCKET_CALLBACK_CLIENTS_COUNT so tests can assert that callback clients do not accumulate.
+        container.withEnv("MOCKSERVER_METRICS_ENABLED", "true");
         if (containerLogConfig.isMockServer()) {
             container.withLogConsumer(new Slf4jLogConsumer(LoggerFactory.getLogger("mockserver")));
         }

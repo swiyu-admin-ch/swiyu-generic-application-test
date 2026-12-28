@@ -43,7 +43,6 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Stream;
 
@@ -55,7 +54,6 @@ import static ch.admin.bj.swiyu.swiyu_test_wallet.verifier.VerificationRequests.
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.mockserver.model.HttpRequest.request;
 
 /**
@@ -258,10 +256,6 @@ class VerifierRequestedClaimsE2ETest extends BaseTest {
             final String scenario, final Map<String, Object> fullArrays,
             final List<DcqlClaimDto> claims, final Map<String, Object> expectedValues
     ) {
-        assumeFalse(fullArrays.values().stream()
-                        .anyMatch(value -> ((List<?>) value).stream().anyMatch(Objects::isNull)),
-                "Known Issuer SD-JWT builder bug: null array elements are removed, shifting DCQL indexes.");
-
         // Given: this deliberately bypasses the Wallet's DisclosureSelector for every array scenario.
         final WalletBatchEntry credentials = issueCredential(fullArrays);
         final String issuedCredential = credentials.getIssuedCredentials().getFirst();

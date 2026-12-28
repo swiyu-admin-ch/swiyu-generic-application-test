@@ -115,12 +115,20 @@ public class BusinessIssuer {
     }
 
     public CredentialWithDeeplinkResponse createCredentialOfferWithTransactionCode(String supportedMetadataId) {
+        return createCredentialOfferWithTransactionCode(
+                supportedMetadataId,
+                new TransactionCodeConfig()
+                        .useTxCode(true)
+                        .length(6));
+    }
+
+    public CredentialWithDeeplinkResponse createCredentialOfferWithTransactionCode(
+            String supportedMetadataId,
+            TransactionCodeConfig transactionCodeConfig) {
         final var credentialMetadata = new CredentialOfferMetadataDto().deferred(false);
         final var offer = createCredentialOfferRequest(
                 supportedMetadataId, credentialMetadata, CredentialOffer.defaultSubjectData());
-        offer.setTxCodeConfig(new TransactionCodeConfig()
-                .useTxCode(true)
-                .length(6));
+        offer.setTxCodeConfig(transactionCodeConfig);
 
         return createCredential(offer);
     }

@@ -5,15 +5,20 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.nimbusds.jose.jwk.JWK;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.net.URI;
 import java.security.KeyPairGenerator;
 import java.security.NoSuchAlgorithmException;
 import java.util.UUID;
 
+import static ch.admin.bj.swiyu.swiyu_test_wallet.identity.KeyUtil.createPublicJwk;
+import static ch.admin.bj.swiyu.swiyu_test_wallet.identity.KeyUtil.generateEC256KeyPair;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class DidLogUtilTest {
 
@@ -95,6 +100,59 @@ class DidLogUtilTest {
             assertThat(resolvedAssertion.getY())
                     .isEqualTo(assertion.toJSONObject().get("y"));
         }
+    }
+
+    @ParameterizedTest(name = "ttl={0}")
+    @ValueSource(ints = {0, 1, 42, 3600, Integer.MAX_VALUE})
+    void didLog_whenTtlIsAdvertised_thenResolverReturnsTheSameTtlParameter(final int ttlSeconds) throws Exception {
+        final JWK authentication = createPublicJwk(generateEC256KeyPair().getPublic());
+        final JWK assertion = createPublicJwk(generateEC256KeyPair().getPublic());
+        final URI entry = URI.create("https://mockserver:1080/api/v1/did/" + UUID.randomUUID());
+
+        final String didLog = DidLogUtil.createDidLog(authentication, assertion, entry, ttlSeconds);
+        final String did = DidLogUtil.getDidFromDidLog(didLog);
+
+        try (var resolver = new Did(did); var resolved = resolver.resolveAll(didLog)) {
+            assertThat(resolved.getDidDoc().getId())
+                    .isEqualTo(did);
+            assertThat(resolved.getDidMethodParameters())
+                    .containsKey("ttl");
+            assertThat(resolved.getDidMethodParameters().get("ttl").getI64Value())
+                    .isEqualTo((long) ttlSeconds);
+            assertThat(resolved.getDidMethodParameters().get("ttl").getName())
+                    .isEqualTo("ttl");
+        }
+    }
+
+    @Test
+    void didLog_whenTtlIsOmitted_thenResolverUsesTheDefaultTtl() throws Exception {
+        final JWK authentication = createPublicJwk(generateEC256KeyPair().getPublic());
+        final JWK assertion = createPublicJwk(generateEC256KeyPair().getPublic());
+        final URI entry = URI.create("https://mockserver:1080/api/v1/did/" + UUID.randomUUID());
+
+        final String didLog = DidLogUtil.createDidLog(authentication, assertion, entry);
+        final String did = DidLogUtil.getDidFromDidLog(didLog);
+        final var parameters = JsonParser.parseString(didLog).getAsJsonObject().getAsJsonObject("parameters");
+
+        assertThat(parameters.has("ttl"))
+                .as("The default log must omit the ttl parameter so the specification default applies")
+                .isFalse();
+        try (var resolver = new Did(did); var resolved = resolver.resolveAll(didLog)) {
+            assertThat(resolved.getDidMethodParameters().get("ttl").getI64Value())
+                    .isEqualTo(3600L);
+        }
+    }
+
+    @ParameterizedTest(name = "ttl={0}")
+    @ValueSource(ints = {-1, Integer.MIN_VALUE})
+    void didLog_whenTtlIsNegative_thenRejected(final int ttlSeconds) {
+        final JWK authentication = createPublicJwk(generateEC256KeyPair().getPublic());
+        final JWK assertion = createPublicJwk(generateEC256KeyPair().getPublic());
+        final URI entry = URI.create("https://mockserver:1080/api/v1/did/" + UUID.randomUUID());
+
+        assertThatThrownBy(() -> DidLogUtil.createDidLog(authentication, assertion, entry, ttlSeconds))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("ttlSeconds must not be negative");
     }
 
     private static JsonObject verificationMethod(final JsonObject document, final String keyId) {

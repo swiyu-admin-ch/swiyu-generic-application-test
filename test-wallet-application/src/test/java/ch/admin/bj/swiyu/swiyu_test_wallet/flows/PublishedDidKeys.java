@@ -29,7 +29,7 @@ public record PublishedDidKeys(RestClient client, URI registry) {
         }
     }
 
-    JWK resolve(final String kid, final String relationship)
+    public JWK resolve(final String kid, final String relationship)
             throws DidResolveException, DidSidekicksException, ParseException {
         final int separator = kid.indexOf('#');
         final var did = kid.substring(0, separator);
