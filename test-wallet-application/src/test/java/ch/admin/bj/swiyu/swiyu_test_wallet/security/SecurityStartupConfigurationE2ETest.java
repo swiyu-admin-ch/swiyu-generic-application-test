@@ -42,7 +42,7 @@ class SecurityStartupConfigurationE2ETest extends BaseTest {
             "VERIFIER, true"
     })
     @XrayTest(
-            key = "EIDOMNI-XXX",
+            key = "EIDOMNI-1822",
             summary = "Component does not start when OAuth is enabled but not configured",
             description = """
                     Given a Credential Issuer or a Verifier whose Management API is protected by OAuth, the product default, but for
@@ -75,7 +75,7 @@ class SecurityStartupConfigurationE2ETest extends BaseTest {
     @ParameterizedTest(name = "{0}")
     @EnumSource(Component.class)
     @XrayTest(
-            key = "EIDOMNI-XXX",
+            key = "EIDOMNI-1823",
             summary = "Component accepts an ES256 access token when only the JWK Set URI is configured",
             description = """
                     Given a Credential Issuer or a Verifier with every security default of the product, and only the JWK Set URI of

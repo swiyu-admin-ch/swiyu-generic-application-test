@@ -233,7 +233,7 @@ class KeycloakManagementAuthTest extends BaseTest {
     @ParameterizedTest(name = "/actuator/{0}")
     @MethodSource("monitoringEndpoints")
     @XrayTest(
-            key = "EIDOMNI-XXX",
+            key = "EIDOMNI-1818",
             summary = "Monitoring endpoints require a token and never disclose a secret",
             description = """
                     Given a Credential Issuer and a Verifier protected by Keycloak, with the monitoring exposure of the product.

@@ -47,7 +47,7 @@ class WebhookOAuthE2ETest extends BaseTest {
 
     @Test
     @XrayTest(
-            key = "EIDOMNI-XXX",
+            key = "EIDOMNI-1816",
             summary = "Business Issuer and Business Verifier receive callbacks authenticated with an OAuth access token",
             description = """
                     Given a Credential Issuer and a Verifier that are clients of the Authorization Server of their Business System,
@@ -117,7 +117,7 @@ class WebhookOAuthE2ETest extends BaseTest {
     @ParameterizedTest(name = "{0}")
     @EnumSource(TokenEndpointFailure.class)
     @XrayTest(
-            key = "EIDOMNI-XXX",
+            key = "EIDOMNI-1817",
             summary = "Outage of the webhook token endpoint delays the callbacks without blocking the Wallet",
             description = """
                     Given a Credential Issuer and a Verifier that authenticate their callbacks with an OAuth access token, and an

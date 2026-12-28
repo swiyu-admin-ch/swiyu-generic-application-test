@@ -56,7 +56,7 @@ class ManagementOAuthDpopE2ETest extends BaseTest {
 
     @Test
     @XrayTest(
-            key = "EIDOMNI-XXX",
+            key = "EIDOMNI-1819",
             summary = "Business Issuer and Business Verifier complete a journey with DPoP-bound management tokens",
             description = """
                     Given a Credential Issuer and a Verifier that know their Authorization Server only by its issuer identifier
@@ -120,7 +120,7 @@ class ManagementOAuthDpopE2ETest extends BaseTest {
     @ParameterizedTest(name = "{0}: {1}")
     @MethodSource("deviatingProofs")
     @XrayTest(
-            key = "EIDOMNI-XXX",
+            key = "EIDOMNI-1820",
             summary = "Management API rejects a DPoP proof that does not authorize the call",
             description = """
                     Given a Business System whose call to the Management API of the Credential Issuer or Verifier was accepted
@@ -188,7 +188,7 @@ class ManagementOAuthDpopE2ETest extends BaseTest {
     @ParameterizedTest(name = "{0}: {1}")
     @MethodSource("untrustedTokens")
     @XrayTest(
-            key = "EIDOMNI-XXX",
+            key = "EIDOMNI-1821",
             summary = "Management API rejects an access token that was not issued for it",
             description = """
                     Given a Management API of the Credential Issuer or Verifier that accepts the token of its Business System.
