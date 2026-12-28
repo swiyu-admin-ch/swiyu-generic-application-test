@@ -1,4 +1,4 @@
-package ch.admin.bj.swiyu.swiyu_test_wallet.flows;
+package ch.admin.bj.swiyu.swiyu_test_wallet.did_signing;
 
 import app.getxray.xray.junit.customjunitxml.annotations.XrayTest;
 import ch.admin.eid.did_sidekicks.DidSidekicksException;
@@ -19,6 +19,7 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.environment.VerifierRuntimeFactory;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.VerifierVariant;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialConfigurationFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialSubjectFixtures;
+import ch.admin.bj.swiyu.swiyu_test_wallet.flows.PublishedDidKeys;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.util.JwtSupport;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.WalletBatchEntry;
@@ -48,8 +49,8 @@ import java.util.List;
 import java.util.UUID;
 
 import static ch.admin.bj.swiyu.swiyu_test_wallet.environment.VerifierVariant.SHORT_LIVED_REQUEST_OBJECT_TTL_SECONDS;
-import static ch.admin.bj.swiyu.swiyu_test_wallet.flows.DidSigningFixtures.compactJwt;
-import static ch.admin.bj.swiyu.swiyu_test_wallet.flows.DidSigningFixtures.statusUpload;
+import static ch.admin.bj.swiyu.swiyu_test_wallet.did_signing.DidSigningFixtures.compactJwt;
+import static ch.admin.bj.swiyu.swiyu_test_wallet.did_signing.DidSigningFixtures.statusUpload;
 import static ch.admin.bj.swiyu.swiyu_test_wallet.test_support.verification_result.CredentialEvaluationAssert.assertEvaluation;
 import static ch.admin.bj.swiyu.swiyu_test_wallet.test_support.verification_result.TokenStatusListValues.VALID;
 import static ch.admin.bj.swiyu.swiyu_test_wallet.util.PathSupport.toUri;

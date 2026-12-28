@@ -11,6 +11,7 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.config.EnvironmentConfig;
 import ch.admin.bj.swiyu.swiyu_test_wallet.config.IssuerImageConfig;
 import ch.admin.bj.swiyu.swiyu_test_wallet.config.IssuerMetadataFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.config.MockAttestationAuthority;
+import ch.admin.bj.swiyu.swiyu_test_wallet.did_signing.DidSigningFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.IssuerHandle;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.IssuerRuntimeFactory;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.IssuerVariant;

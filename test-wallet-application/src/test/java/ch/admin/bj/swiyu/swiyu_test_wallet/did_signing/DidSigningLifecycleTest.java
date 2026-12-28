@@ -1,4 +1,4 @@
-package ch.admin.bj.swiyu.swiyu_test_wallet.flows;
+package ch.admin.bj.swiyu.swiyu_test_wallet.did_signing;
 
 import app.getxray.xray.junit.customjunitxml.annotations.XrayTest;
 import ch.admin.bj.swiyu.gen.issuer.model.CredentialStatusType;
@@ -17,6 +17,7 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.environment.VerifierRuntimeFactory;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.VerifierVariant;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialConfigurationFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialSubjectFixtures;
+import ch.admin.bj.swiyu.swiyu_test_wallet.flows.PublishedDidKeys;
 import ch.admin.bj.swiyu.swiyu_test_wallet.issuer.IssuerConfig;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.api_error.ApiErrorAssert;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
@@ -53,14 +54,12 @@ import java.net.URI;
 import java.security.NoSuchAlgorithmException;
 import java.text.ParseException;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Stream;
 
-import static ch.admin.bj.swiyu.swiyu_test_wallet.flows.DidSigningFixtures.compactJwt;
-import static ch.admin.bj.swiyu.swiyu_test_wallet.flows.DidSigningFixtures.statusUpload;
+import static ch.admin.bj.swiyu.swiyu_test_wallet.did_signing.DidSigningFixtures.compactJwt;
+import static ch.admin.bj.swiyu.swiyu_test_wallet.did_signing.DidSigningFixtures.statusUpload;
 import static ch.admin.bj.swiyu.swiyu_test_wallet.test_support.verification_result.CredentialEvaluationAssert.assertEvaluation;
 import static ch.admin.bj.swiyu.swiyu_test_wallet.test_support.verification_result.TokenStatusListValues.REVOKED;
 import static ch.admin.bj.swiyu.swiyu_test_wallet.test_support.verification_result.TokenStatusListValues.SUSPENDED;
@@ -87,8 +86,10 @@ class DidSigningLifecycleTest extends BaseTest {
     private record RequestKey(VerifierHandle verifier, TrustedWalletSigner signer) { }
     private record Decision(UUID id, VerificationStatus state, int status) { }
 
-    private IssuingKeys active;
-    private final Map<String, RequestKey> requestKeys = new HashMap<>();
+    private final RunningContainers<List<String>, IssuingKeys> runningIssuers =
+            new RunningContainers<>(keys -> keys.issuer().container());
+    private final RunningContainers<String, RequestKey> runningVerifiers =
+            new RunningContainers<>(key -> key.verifier().container());
 
     static Stream<Arguments> combinations() {
         final var algorithms = List.of("ES256", "Ed25519");
@@ -104,13 +105,8 @@ class DidSigningLifecycleTest extends BaseTest {
 
     @AfterAll
     void closeSigningContainers() {
-        try {
-            if (active != null) {
-                active.issuer().container().stop();
-            }
-        } finally {
-            requestKeys.values().forEach(key -> key.verifier().container().stop());
-        }
+        runningIssuers.stopAll();
+        runningVerifiers.stopAll();
     }
 
     @ParameterizedTest(name = "credential={0}, status={1}, request={2}, holder={3}")
@@ -352,13 +348,10 @@ class DidSigningLifecycleTest extends BaseTest {
     }
 
     private IssuingKeys issuingKeys(final String credential, final String status) throws NoSuchAlgorithmException {
-        if (active != null && active.issuer().container().isRunning()) {
-            if (active.assertion().publicKey().getAlgorithm().getName().equals(credential)
-                    && active.status().publicKey().getAlgorithm().getName().equals(status)) {
-                return active;
-            }
-            active.issuer().container().stop();
-        }
+        return runningIssuers.get(List.of(credential, status), () -> startIssuer(credential, status));
+    }
+
+    private IssuingKeys startIssuer(final String credential, final String status) throws NoSuchAlgorithmException {
         final var statusKey = DidSigningFixtures.keyPair(status);
         final var assertion = DidSigningFixtures.keyPair(credential);
         final var config = IssuerConfig.createIssuerConfig(DidSigningFixtures.registryEntry(), statusKey, assertion);
@@ -367,23 +360,22 @@ class DidSigningLifecycleTest extends BaseTest {
         final var issuer = issuers.start(new IssuerRuntimeFactory.StartRequest(IssuerVariant.COMPLETE,
                 config, image, image.getBaseImage() + ":" + image.getImageTag(),
                 IssuerMetadataFixtures.signingMetadata(true, credential), null));
-        active = new IssuingKeys(issuer, new TrustedWalletSigner(config.getIssuerAssertKeyId(), assertion.getPublic()),
+        return new IssuingKeys(issuer, new TrustedWalletSigner(config.getIssuerAssertKeyId(), assertion.getPublic()),
                 new TrustedWalletSigner(config.getIssuerAuthKeyId(), statusKey.getPublic()));
-        return active;
     }
 
     private RequestKey requestKey(final String algorithm) throws NoSuchAlgorithmException {
-        if (!requestKeys.containsKey(algorithm)) {
-            final var auth = DidSigningFixtures.keyPair(algorithm);
-            final var config = VerifierConfig.createVerifierConfig(DidSigningFixtures.registryEntry(), auth,
-                    DidSigningFixtures.keyPair(algorithm));
-            final var image = VerifierVariant.DEFAULT.imageConfig(verifierImageConfig);
-            image.setSurname("matrix_" + UUID.randomUUID().toString().substring(0, 8));
-            final var verifier = verifiers.start(new VerifierRuntimeFactory.StartRequest(VerifierVariant.DEFAULT, config,
-                    image, image.getBaseImage() + ":" + image.getImageTag(), null));
-            requestKeys.put(algorithm, new RequestKey(verifier,
-                    new TrustedWalletSigner(config.getVerifierAuthKeyId(), auth.getPublic())));
-        }
-        return requestKeys.get(algorithm);
+        return runningVerifiers.get(algorithm, () -> startVerifier(algorithm));
+    }
+
+    private RequestKey startVerifier(final String algorithm) throws NoSuchAlgorithmException {
+        final var auth = DidSigningFixtures.keyPair(algorithm);
+        final var config = VerifierConfig.createVerifierConfig(DidSigningFixtures.registryEntry(), auth,
+                DidSigningFixtures.keyPair(algorithm));
+        final var image = VerifierVariant.DEFAULT.imageConfig(verifierImageConfig);
+        image.setSurname("matrix_" + UUID.randomUUID().toString().substring(0, 8));
+        final var verifier = verifiers.start(new VerifierRuntimeFactory.StartRequest(VerifierVariant.DEFAULT, config,
+                image, image.getBaseImage() + ":" + image.getImageTag(), null));
+        return new RequestKey(verifier, new TrustedWalletSigner(config.getVerifierAuthKeyId(), auth.getPublic()));
     }
 }
