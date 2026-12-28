@@ -26,7 +26,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.web.client.HttpClientErrorException;
-import org.springframework.web.client.HttpServerErrorException;
 
 import java.util.List;
 import java.util.Map;
@@ -223,11 +222,12 @@ class RevocationFlowTest extends BaseTest {
     @Tag(ReportingTags.UCI_I1D_CREATE_WEBHOOK_STATUS_CHANGE)
     @Tag(ReportingTags.UCV_O2_SUBMIT_VERIFICATION_PRESENTATION)
     @Tag(ReportingTags.UCV_O2A_VERIFY_PRESENTATION_SUBMISSION_AND_SD_JWT_CREDENTIAL)
-    @Disabled ("Bug ticket : EIDOMNI-830")
     void errorEventCallback_whenRevokeDbFailed_thenVCRemainsValidAndErrorCallbackSent() {
         // Given
         cleanIssuerCallbacks();
-        final String blockingTable = "swiyu_issuer_default.credential_management";
+        // The status list write is the last local write before the registry upload: blocking it makes the database
+        // failure happen before the Credential Issuer touches the status registry.
+        final String blockingTable = "swiyu_issuer_default.status_list";
         final Map<String, Object> subjectClaims = CredentialSubjectFixtures.completeEmployeeProfile();
         final String supportedMetadataId = CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT;
 
@@ -244,12 +244,16 @@ class RevocationFlowTest extends BaseTest {
         blockTable(blockingTable);
 
         // When
-        final HttpServerErrorException ex = assertThrows(HttpServerErrorException.class, () -> {
+        final HttpClientErrorException ex = assertThrows(HttpClientErrorException.class, () -> {
             issuerManager.updateState(offer.getManagementId(), UpdateCredentialStatusRequestType.REVOKED);
         });
-        assertThat(ex.getStatusCode().value()).isEqualTo(500);
-
         unblockTable(blockingTable);
+
+        // Then - The transition failed because the local status update could not be persisted
+        ApiErrorAssert.assertThat(ex)
+                .hasStatus(400)
+                .containsDetail("Transition failed for GenericMessage")
+                .containsDetail("payload=REVOKE");
 
         // Then - Callbacks should contains status list failed
         awaitStableIssuerCallbacks();

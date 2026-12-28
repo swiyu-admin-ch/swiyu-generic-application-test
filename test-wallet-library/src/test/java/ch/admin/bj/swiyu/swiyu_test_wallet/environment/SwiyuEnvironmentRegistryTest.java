@@ -4,6 +4,7 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.config.*;
 import ch.admin.bj.swiyu.swiyu_test_wallet.issuer.IssuerConfig;
 import ch.admin.bj.swiyu.swiyu_test_wallet.mock.MockServices;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.mockito.MockedStatic;
 import org.mockserver.client.MockServerClient;
 import org.testcontainers.containers.GenericContainer;
@@ -11,6 +12,7 @@ import org.testcontainers.containers.MockServerContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
 
 import java.net.URI;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -107,5 +109,65 @@ class SwiyuEnvironmentRegistryTest {
                 mock(VerifierRuntimeFactory.class),
                 supportServices
         );
+    }
+
+    @Test
+    void ensureStarted_whenEnvironmentStarts_thenResetsMockServerCallbackRoutesBeforeRegisteringTp2Routes() {
+        // Given
+        final PostgreSQLContainer<?> database = mock(PostgreSQLContainer.class);
+        when(database.isRunning()).thenReturn(true);
+        final MockServerContainer mockServer = mock(MockServerContainer.class);
+        when(mockServer.isRunning()).thenReturn(true);
+        final MockServerClient mockServerClient = mock(MockServerClient.class);
+        final MockServices mockServices = mock(MockServices.class);
+        final TrustConfig trustConfig = mock(TrustConfig.class);
+        final IssuerRuntimeFactory issuerRuntime = mock(IssuerRuntimeFactory.class);
+        final VerifierRuntimeFactory verifierRuntime = mock(VerifierRuntimeFactory.class);
+        final EnvironmentSupportServices supportServices = mock(EnvironmentSupportServices.class);
+
+        final GenericContainer<?> issuerContainer = mock(GenericContainer.class);
+        when(issuerContainer.isRunning()).thenReturn(true);
+        final GenericContainer<?> verifierContainer = mock(GenericContainer.class);
+        when(verifierContainer.isRunning()).thenReturn(true);
+        final IssuerConfig issuerConfig = mock(IssuerConfig.class);
+        final VerifierConfig verifierConfig = mock(VerifierConfig.class);
+        final IssuerHandle issuerHandle = mock(IssuerHandle.class);
+        doReturn(issuerContainer).when(issuerHandle).container();
+        when(issuerHandle.config()).thenReturn(issuerConfig);
+        final VerifierHandle verifierHandle = mock(VerifierHandle.class);
+        doReturn(verifierContainer).when(verifierHandle).container();
+        when(verifierHandle.config()).thenReturn(verifierConfig);
+        when(issuerRuntime.start(any(IssuerRuntimeFactory.StartRequest.class))).thenReturn(issuerHandle);
+        when(verifierRuntime.start(any(VerifierRuntimeFactory.StartRequest.class))).thenReturn(verifierHandle);
+
+        final SwiyuEnvironmentRegistry registry = new SwiyuEnvironmentRegistry(
+                database,
+                mockServer,
+                mockServerClient,
+                mockServices,
+                trustConfig,
+                mock(MockAttestationAuthority.class),
+                new IssuerImageConfig(),
+                new VerifierImageConfig(),
+                issuerRuntime,
+                verifierRuntime,
+                supportServices
+        );
+        final SwiyuEnvironmentSelection selection = new SwiyuEnvironmentSelection(
+                Set.of(IssuerVariant.DEFAULT),
+                Set.of(VerifierVariant.DEFAULT),
+                false,
+                false
+        );
+
+        // When
+        registry.ensureStarted(selection);
+
+        // Then
+        final InOrder order = inOrder(mockServices, issuerRuntime, verifierRuntime);
+        order.verify(mockServices).resetMockServerRoutes(mockServerClient);
+        order.verify(issuerRuntime).start(any(IssuerRuntimeFactory.StartRequest.class));
+        order.verify(verifierRuntime).start(any(VerifierRuntimeFactory.StartRequest.class));
+        order.verify(mockServices).registerTp2Routes(mockServerClient, issuerConfig, verifierConfig, trustConfig);
     }
 }

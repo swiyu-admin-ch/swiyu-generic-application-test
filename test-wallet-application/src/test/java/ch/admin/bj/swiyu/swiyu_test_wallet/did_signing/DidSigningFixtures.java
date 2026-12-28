@@ -1,4 +1,4 @@
-package ch.admin.bj.swiyu.swiyu_test_wallet.flows;
+package ch.admin.bj.swiyu.swiyu_test_wallet.did_signing;
 
 import ch.admin.bj.swiyu.swiyu_test_wallet.config.VerifierConfig;
 import ch.admin.bj.swiyu.swiyu_test_wallet.identity.KeyUtil;
@@ -16,28 +16,22 @@ import java.util.Base64;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
-import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.mockserver.model.HttpRequest.request;
 
 /** Each DID and each verification method gets a fresh key, even when the algorithms match. */
 @UtilityClass
-class DidSigningFixtures {
+public class DidSigningFixtures {
 
-    static void skipEd25519RequestObjectSigning(final String algorithm) {
-        assumeFalse("Ed25519".equals(algorithm),
-                "The Generic Verifier sets the Request Object JWS algorithm to ES256 for an Ed25519 signing key");
-    }
-
-    static IssuerConfig issuerIdentity(final String statusAlgorithm, final String credentialAlgorithm)
+    public static IssuerConfig issuerIdentity(final String statusAlgorithm, final String credentialAlgorithm)
             throws NoSuchAlgorithmException {
         return IssuerConfig.createIssuerConfig(registryEntry(), keyPair(statusAlgorithm), keyPair(credentialAlgorithm));
     }
 
-    static VerifierConfig verifierIdentity(final String algorithm) throws NoSuchAlgorithmException {
+    public static VerifierConfig verifierIdentity(final String algorithm) throws NoSuchAlgorithmException {
         return VerifierConfig.createVerifierConfig(registryEntry(), keyPair(algorithm), keyPair(algorithm));
     }
 
-    static URI registryEntry() {
+    public static URI registryEntry() {
         return URI.create("https://%s/api/v1/did/%s".formatted(MockServices.MOCKSERVER_HOST, UUID.randomUUID()));
     }
 
