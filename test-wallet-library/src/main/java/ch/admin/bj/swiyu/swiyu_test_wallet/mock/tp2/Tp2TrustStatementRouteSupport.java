@@ -25,6 +25,7 @@ import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import static org.mockserver.model.HttpRequest.request;
 import static org.mockserver.model.HttpResponse.response;
@@ -36,6 +37,8 @@ import static org.mockserver.model.HttpResponse.response;
  * Cache tests need dynamic DIDs, short lifetimes, mismatched VCTs, and transient failures. This
  * helper keeps that behavior in one place while still using the shared statement factory.</p>
  */
+// Scenario route registration mirrors the combinations of the TP2 Trust Registry endpoints.
+@SuppressWarnings("PMD.CyclomaticComplexity")
 public final class Tp2TrustStatementRouteSupport {
 
     public enum IssuerTrustStatementTarget {
@@ -65,6 +68,10 @@ public final class Tp2TrustStatementRouteSupport {
             "/api/v2/verification-query-public-statement";
     public static final String VERIFICATION_QUERY_PUBLIC_STATEMENT_SUBMISSION_PATH =
             "/api/v1/trust/vqps-submissions";
+    public static final String PROTECTED_ISSUANCE_TRUST_LIST_PATH =
+            "/api/v2/protected-issuance-trust-list";
+    public static final String NON_COMPLIANCE_TRUST_LIST_PATH =
+            "/api/v2/non-compliance-trust-list";
     public static final String PROTECTED_VCT = Tp2TrustRegistryStatementFactory.TP2_PROTECTED_VCT;
     public static final String TP2_PROFILE_VERSION = Tp2TrustRegistryStatementFactory.TP2_PROFILE_VERSION;
 
@@ -203,12 +210,122 @@ public final class Tp2TrustStatementRouteSupport {
         registerVqPsRoute(lifetime, new AtomicInteger());
     }
 
+    public void registerInvalidIdentityTrustStatement(Duration lifetime) {
+        clearIdentityTrustStatementRoutes();
+        registerIdentityRoute(lifetime, SignatureMutation.TAMPERED_SIGNATURE, null);
+    }
+
+    public List<String> registerVerifierSuccessWithPvaTs(Duration lifetime, int pvaTsCount) {
+        return registerVerifierSuccessWithPvaTs(lifetime, pvaTsCount, 0);
+    }
+
+    public List<String> registerVerifierSuccessWithPvaTs(Duration lifetime, int pvaTsCount, int tamperedPvaTsCount) {
+        if (pvaTsCount < 1) {
+            throw new IllegalArgumentException("pvaTsCount must be at least 1");
+        }
+        clearVerifierRoutes();
+        registerScenarioStatusListRoute();
+        registerIdentityRoute(lifetime, SignatureMutation.NONE, null);
+        final List<String> validStatements = new ArrayList<>();
+        for (int index = 0; index < pvaTsCount; index++) {
+            validStatements.add(statementFactory.buildProtectedVerificationAuthorizationStatement(
+                    statementFactory.defaultVerifierSubject(),
+                    UUID.randomUUID().toString(),
+                    lifetime
+            ));
+        }
+        final List<String> statements = new ArrayList<>(validStatements);
+        for (int index = 0; index < tamperedPvaTsCount; index++) {
+            statements.add(mutateJwt(
+                    statementFactory.buildProtectedVerificationAuthorizationStatement(
+                            statementFactory.defaultVerifierSubject(),
+                            UUID.randomUUID().toString(),
+                            lifetime
+                    ),
+                    SignatureMutation.TAMPERED_SIGNATURE
+            ));
+        }
+        registerPvaTsStatements(statements);
+        registerVqPsRoute(lifetime, null);
+        return List.copyOf(validStatements);
+    }
+
+    public void registerProtectedIssuanceAuthorizationStatements(Duration lifetime, List<String> vcts) {
+        registerProtectedIssuanceAuthorizationStatements(lifetime, vcts, List.of());
+    }
+
+    public void registerProtectedIssuanceAuthorizationStatements(Duration lifetime,
+                                                                 List<String> validVcts,
+                                                                 List<String> tamperedVcts) {
+        clearPiaTsRoutes();
+        for (String path : List.of(PROTECTED_ISSUANCE_AUTHORIZATION_PATH, PROTECTED_ISSUANCE_AUTHORIZATION_LATEST_PATH)) {
+            final boolean latest = PROTECTED_ISSUANCE_AUTHORIZATION_LATEST_PATH.equals(path);
+            mockServerClient.when(
+                            request().withMethod("GET").withPath(path + "/?"),
+                            Times.unlimited(),
+                            TimeToLive.unlimited(),
+                            100
+                    )
+                    .respond(httpRequest -> {
+                        final String subject = httpRequest.getFirstQueryStringParameter("sub");
+                        if (latest && (subject == null || subject.isBlank())) {
+                            return responseFactory.badRequestResponse("sub is required");
+                        }
+                        final List<String> statements = Stream.concat(
+                                validVcts.stream().map(vct -> piaTs(subject, lifetime, vct)),
+                                tamperedVcts.stream().map(vct -> mutateJwt(
+                                        piaTs(subject, lifetime, vct),
+                                        SignatureMutation.TAMPERED_SIGNATURE
+                                ))
+                        ).toList();
+                        return responseFactory.jsonResponse(latest ? statements : pagedContent(statements));
+                    });
+        }
+    }
+
+    private String piaTs(String subject, Duration lifetime, String vct) {
+        return statementFactory.buildProtectedIssuanceAuthorizationStatement(
+                subject,
+                UUID.randomUUID().toString(),
+                lifetime,
+                vct
+        );
+    }
+
+    public String registerProtectedIssuanceTrustList(Duration lifetime, List<String> vctValues) {
+        clearProtectedIssuanceTrustListRoute();
+        final String jwt = statementFactory.buildProtectedIssuanceTrustList(lifetime, vctValues);
+        mockServerClient.when(
+                        request().withMethod("GET").withPath(PROTECTED_ISSUANCE_TRUST_LIST_PATH + "/?"),
+                        Times.unlimited(),
+                        TimeToLive.unlimited(),
+                        100
+                )
+                .respond(responseFactory.jwtResponse(jwt));
+        return jwt;
+    }
+
+    public String registerNonComplianceTrustList(Duration lifetime, List<String> nonCompliantActorDids) {
+        clearNonComplianceTrustListRoute();
+        final String jwt = statementFactory.buildNonComplianceTrustList(lifetime, nonCompliantActorDids);
+        mockServerClient.when(
+                        request().withMethod("GET").withPath(NON_COMPLIANCE_TRUST_LIST_PATH + "/?"),
+                        Times.unlimited(),
+                        TimeToLive.unlimited(),
+                        100
+                )
+                .respond(responseFactory.jwtResponse(jwt));
+        return jwt;
+    }
+
     public void restoreDefaults(IssuerConfig issuerConfig,
                                 VerifierConfig verifierConfig,
                                 TrustConfig trustConfig,
                                 ObjectMapper objectMapper) {
         clearIssuerRoutes();
         clearVerifierRoutes();
+        clearProtectedIssuanceTrustListRoute();
+        clearNonComplianceTrustListRoute();
         clearStatusListRoute();
         Tp2TrustRegistryMockServerConfigurer.registerRoutes(
                 mockServerClient,
@@ -442,6 +559,64 @@ public final class Tp2TrustStatementRouteSupport {
         }
     }
 
+    private void registerPvaTsStatements(List<String> statements) {
+        for (String path : List.of(PROTECTED_VERIFICATION_AUTHORIZATION_PATH, PROTECTED_VERIFICATION_AUTHORIZATION_LATEST_PATH)) {
+            final boolean latest = PROTECTED_VERIFICATION_AUTHORIZATION_LATEST_PATH.equals(path);
+            mockServerClient.when(
+                            request().withMethod("GET").withPath(path + "/?"),
+                            Times.unlimited(),
+                            TimeToLive.unlimited(),
+                            100
+                    )
+                    .respond(httpRequest -> {
+                        if (latest) {
+                            final var validationError = Tp2TrustRegistryMockServerConfigurer
+                                    .validateLatestAuthorizationRequest(httpRequest, responseFactory);
+                            if (validationError != null) {
+                                return validationError;
+                            }
+                        }
+                        return responseFactory.jsonResponse(latest ? statements : pagedContent(statements));
+                    });
+        }
+    }
+
+    private void clearPiaTsRoutes() {
+        mockServerClient.clear(
+                request().withMethod("GET").withPath(PROTECTED_ISSUANCE_AUTHORIZATION_PATH + "/?"),
+                ClearType.EXPECTATIONS
+        );
+        mockServerClient.clear(
+                request().withMethod("GET").withPath(PROTECTED_ISSUANCE_AUTHORIZATION_LATEST_PATH + "/?"),
+                ClearType.EXPECTATIONS
+        );
+    }
+
+    private void clearIdentityTrustStatementRoutes() {
+        mockServerClient.clear(
+                request().withMethod("GET").withPath(IDENTITY_TRUST_STATEMENT_PATH + "/?"),
+                ClearType.EXPECTATIONS
+        );
+        mockServerClient.clear(
+                request().withMethod("GET").withPath(IDENTITY_TRUST_STATEMENT_PATH + "/.+"),
+                ClearType.EXPECTATIONS
+        );
+    }
+
+    private void clearProtectedIssuanceTrustListRoute() {
+        mockServerClient.clear(
+                request().withMethod("GET").withPath(PROTECTED_ISSUANCE_TRUST_LIST_PATH + "/?"),
+                ClearType.EXPECTATIONS
+        );
+    }
+
+    private void clearNonComplianceTrustListRoute() {
+        mockServerClient.clear(
+                request().withMethod("GET").withPath(NON_COMPLIANCE_TRUST_LIST_PATH + "/?"),
+                ClearType.EXPECTATIONS
+        );
+    }
+
     private void registerVqPsRoute(Duration lifetime, AtomicInteger transientFailures) {
         mockServerClient.when(
                         request().withMethod("GET").withPath(VERIFICATION_QUERY_PUBLIC_STATEMENT_PATH + "/?"),
@@ -496,7 +671,10 @@ public final class Tp2TrustStatementRouteSupport {
     }
 
     private Map<String, Object> pagedContent(String... jwts) {
-        List<String> content = List.of(jwts);
+        return pagedContent(List.of(jwts));
+    }
+
+    private Map<String, Object> pagedContent(List<String> content) {
         return Map.of(
                 "content", content,
                 "page", Map.of(

@@ -69,7 +69,8 @@ class VerifierStatusListCacheLifecycleE2ETest extends BaseTest {
         final HttpRequest statusRequest = statusRequest(issued.statusListUri());
         final int requestsBefore = statusRequests(statusRequest);
         final ManagementResponse first = present(issued.entry());
-        final Instant cacheDeadline = Instant.now().plusMillis(verifierImageConfig.getStatusListCacheTtlMillis());
+        final Duration cacheLifetime = Duration.ofMillis(verifierImageConfig.getStatusListCacheTtlMillis());
+        final Instant cacheDeadline = Instant.now().plus(cacheLifetime);
         assertThat(first.getState())
                 .isEqualTo(VerificationStatus.SUCCESS);
         assertEvaluation(first, DEFAULT_CREDENTIAL_ID, true, VALID);
@@ -86,8 +87,8 @@ class VerifierStatusListCacheLifecycleE2ETest extends BaseTest {
         // When
         issuerManager.updateState(issued.managementId(), UpdateCredentialStatusRequestType.REVOKED);
         await()
-                .atMost(Duration.ofSeconds(35))
-                .until(() -> Instant.now().isAfter(cacheDeadline.plusMillis(250)));
+                .atMost(cacheLifetime.plusSeconds(5))
+                .until(() -> Instant.now().isAfter(cacheDeadline.plusSeconds(1)));
         final int callbacksBefore = awaitStableVerifierCallbacks();
         final ManagementResponse rejected = present(issued.entry());
 
