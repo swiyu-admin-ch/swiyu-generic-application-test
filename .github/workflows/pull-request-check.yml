@@ -69,24 +69,6 @@ jobs:
 #          severity: CRITICAL,HIGH
 #          exit-code: 0
 
-  library-tests:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-      - name: Set up Java
-        uses: actions/setup-java@v6
-        with:
-          distribution: 'temurin'
-          java-version: '25'
-          cache: 'maven'
-      - name: Build & test the library with Maven
-        run: mvn --batch-mode clean verify --projects test-wallet-library
-      - name: Test the E2E scripts
-        run: |
-          python3 scripts/test-e2e-groups.py
-          python3 scripts/test-e2e-report.py
-
   # The groups run on separate runners because the E2E tests of one run share a database and a MockServer.
   e2e-tests:
     name: e2e-tests (${{ matrix.group }})
@@ -107,14 +89,11 @@ jobs:
           cache: 'maven'
       - name: Configure Docker Java client API version
         run: echo "api.version=1.44" > ~/.docker-java.properties
-      - name: Select the test classes of this group
+      - name: Build & test this group with Maven
         run: >
-          python3 scripts/e2e-groups.py
-          --group ${{ matrix.group }}
-          --groups ${{ strategy.job-total }}
-          --output "$RUNNER_TEMP/e2e-group.txt"
-      - name: Build & run the E2E tests with Maven
-        run: mvn --batch-mode clean verify -Dsurefire.includesFile="$RUNNER_TEMP/e2e-group.txt"
+          mvn --batch-mode clean verify
+          -De2e.group=${{ matrix.group }}
+          -De2e.groups=${{ strategy.job-total }}
       - name: Upload the reports of this group
         if: always()
         uses: actions/upload-artifact@v4
@@ -134,6 +113,11 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: '25'
       - name: Download the reports of all groups
         uses: actions/download-artifact@v4
         with:
@@ -141,18 +125,15 @@ jobs:
           path: e2e-reports
       - name: Combine the reports
         run: >
-          python3 scripts/e2e-report.py
-          --reports e2e-reports
-          --groups 4
-          --xray-output TEST-junit-jupiter.xml
-          --summary "$GITHUB_STEP_SUMMARY"
-          --durations-output e2e-class-durations.txt
+          java
+          test-wallet-library/src/test/java/ch/admin/bj/swiyu/swiyu_test_wallet/test_support/reporting/E2eReport.java
+          e2e-reports 4 e2e-report "$GITHUB_STEP_SUMMARY"
       - name: Upload Xray JUnit report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: xray-junit-e2e-tests
-          path: TEST-junit-jupiter.xml
+          path: e2e-report/TEST-junit-jupiter.xml
           if-no-files-found: warn
           retention-days: 30
           overwrite: true
@@ -161,7 +142,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: e2e-class-durations
-          path: e2e-class-durations.txt
+          path: e2e-report/e2e-class-durations.properties
           if-no-files-found: warn
           retention-days: 30
           overwrite: true
