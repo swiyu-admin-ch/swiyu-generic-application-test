@@ -29,6 +29,7 @@ import com.nimbusds.jose.jwk.Curve;
 import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.gen.OctetKeyPairGenerator;
 import com.nimbusds.jwt.SignedJWT;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -78,9 +79,17 @@ class DidSigningIssuanceTest extends BaseTest {
     @Autowired
     private IssuerRuntimeFactory issuers;
 
+    // Tests with the standard signing metadata share one container per algorithm. Each test owns its offers.
+    private final RunningContainers<String, IssuerHandle> runningIssuers = new RunningContainers<>(IssuerHandle::container);
+
     @AfterEach
     void restoreDefaultStatusList() {
         mockServices.setCurrentStatusList(issuerConfig.getIssuerDid(), getCurrentStatusList().getStatusRegistryUrl());
+    }
+
+    @AfterAll
+    void stopSigningContainers() {
+        runningIssuers.stopAll();
     }
 
     @ParameterizedTest(name = "{0} signed discovery endpoints")
@@ -100,33 +109,31 @@ class DidSigningIssuanceTest extends BaseTest {
                 "Signed discovery metadata omits Ed25519 from dpop_signing_alg_values_supported.");
 
         // Given
-        final var issuer = startIssuer(algorithm, IssuerVariant.COMPLETE);
-        try (var _ = issuer.container()) {
-            final var signer = new TrustedWalletSigner(issuer.config().getIssuerAssertKeyId(),
-                    issuer.config().getKeyPair().getPublic());
-            final var offer = issuer.manager().createCredentialOffer(CONFIGURATION,
-                    CredentialSubjectFixtures.completeEmployeeProfile());
-            final var link = new SwiyuDeeplink(offer.getOfferDeeplink());
-            final var paths = List.of(
-                    "/oid4vci/.well-known/openid-credential-issuer",
-                    "/.well-known/openid-credential-issuer",
-                    "/.well-known/openid-credential-issuer/oid4vci",
-                    "/{tid}/.well-known/openid-credential-issuer",
-                    "/oid4vci/{tid}/.well-known/openid-credential-issuer",
-                    "/.well-known/openid-credential-issuer/{tid}",
-                    "/.well-known/openid-credential-issuer/oid4vci/{tid}",
-                    "/{tid}/.well-known/openid-configuration",
-                    "/oid4vci/{tid}/.well-known/openid-configuration",
-                    "/oid4vci/{tid}/.well-known/oauth-authorization-server",
-                    "/{tid}/.well-known/oauth-authorization-server",
-                    "/{tid}/.well-known/oauth-authorization-server/oid4vci",
-                    "/.well-known/oauth-authorization-server/{tid}",
-                    "/.well-known/oauth-authorization-server/{tid}/oid4vci");
+        final var issuer = runningIssuer(algorithm);
+        final var signer = new TrustedWalletSigner(issuer.config().getIssuerAssertKeyId(),
+                issuer.config().getKeyPair().getPublic());
+        final var offer = issuer.manager().createCredentialOffer(CONFIGURATION,
+                CredentialSubjectFixtures.completeEmployeeProfile());
+        final var link = new SwiyuDeeplink(offer.getOfferDeeplink());
+        final var paths = List.of(
+                "/oid4vci/.well-known/openid-credential-issuer",
+                "/.well-known/openid-credential-issuer",
+                "/.well-known/openid-credential-issuer/oid4vci",
+                "/{tid}/.well-known/openid-credential-issuer",
+                "/oid4vci/{tid}/.well-known/openid-credential-issuer",
+                "/.well-known/openid-credential-issuer/{tid}",
+                "/.well-known/openid-credential-issuer/oid4vci/{tid}",
+                "/{tid}/.well-known/openid-configuration",
+                "/oid4vci/{tid}/.well-known/openid-configuration",
+                "/oid4vci/{tid}/.well-known/oauth-authorization-server",
+                "/{tid}/.well-known/oauth-authorization-server",
+                "/{tid}/.well-known/oauth-authorization-server/oid4vci",
+                "/.well-known/oauth-authorization-server/{tid}",
+                "/.well-known/oauth-authorization-server/{tid}/oid4vci");
 
-            // When
-            assertAll(paths.stream().<Executable>map(path ->
-                    () -> assertSignedMetadata(issuer, signer, link, path, algorithm)));
-        }
+        // When
+        assertAll(paths.stream().<Executable>map(path ->
+                () -> assertSignedMetadata(issuer, signer, link, path, algorithm)));
     }
 
     @Test
@@ -318,42 +325,40 @@ class DidSigningIssuanceTest extends BaseTest {
     @Tag(ReportingTags.UCI_I1A_CREATE_VERIFIABLE_CREDENTIALS)
     void issuance_whenCollectingAndRenewingBatches_thenAllMembersAreSigned(final String algorithm) throws Exception {
         // Given
-        final var issuer = startIssuer(algorithm, IssuerVariant.COMPLETE);
-        try (var _ = issuer.container()) {
-            final var signer = trustIssuer(issuer);
-            final var subject = CredentialSubjectFixtures.completeEmployeeProfile();
-            for (int count : List.of(3, BATCH_SIZE - 1)) {
-                final var partial = issuer.manager().createCredentialOffer(CONFIGURATION, subject);
-                final var entry = wallet.collectOffer(toUri(partial.getOfferDeeplink()), count);
-                assertThat(entry.getProofs()).hasSize(count);
-                assertThat(signedMembers(entry, signer)).hasSize(count)
-                        .extracting(jwt -> jwt.getSignature().toString()).doesNotHaveDuplicates();
-                SdJwtBatchAssert.assertThat(entry.getIssuedCredentials()).haveUniqueHolderBindingKeys()
-                        .haveUniqueStatusListIndexes().allHaveExactlyInAnyOrderDisclosures(subject);
-                issuer.manager().verifyStatus(partial.getManagementId(), CredentialStatusType.ISSUED);
-            }
-
-            // When the Wallet renews a full batch with its refresh token.
-            final var offer = issuer.manager().createCredentialOffer(CONFIGURATION, subject);
-            final var entry = wallet.collectOffer(toUri(offer.getOfferDeeplink()), BATCH_SIZE);
-            assertThat(entry.getProofs()).hasSize(BATCH_SIZE);
-            assertThat(signedMembers(entry, signer)).hasSize(BATCH_SIZE);
-            final var proof = wallet.createDpopProof(entry.getIssuerTokenUri().toString(),
-                    wallet.collectDPoPNonce(entry),
-                    entry.getToken().getRefreshToken());
-            entry.setToken(wallet.collectRefreshTokenWithDPoP(entry, proof));
-            wallet.renewedCredentials(entry);
-
-            // Then both sets of signed credentials must remain valid.
-            assertThat(signedMembers(entry, signer)).hasSize(2 * BATCH_SIZE)
+        final var issuer = runningIssuer(algorithm);
+        final var signer = trustIssuer(issuer);
+        final var subject = CredentialSubjectFixtures.completeEmployeeProfile();
+        for (int count : List.of(3, BATCH_SIZE - 1)) {
+            final var partial = issuer.manager().createCredentialOffer(CONFIGURATION, subject);
+            final var entry = wallet.collectOffer(toUri(partial.getOfferDeeplink()), count);
+            assertThat(entry.getProofs()).hasSize(count);
+            assertThat(signedMembers(entry, signer)).hasSize(count)
                     .extracting(jwt -> jwt.getSignature().toString()).doesNotHaveDuplicates();
-            for (int offset : List.of(0, BATCH_SIZE)) {
-                SdJwtBatchAssert.assertThat(entry.getIssuedCredentials().subList(offset, offset + BATCH_SIZE))
-                        .haveUniqueHolderBindingKeys().haveUniqueStatusListIndexes()
-                        .allHaveExactlyInAnyOrderDisclosures(subject);
-            }
-            issuer.manager().verifyStatus(offer.getManagementId(), CredentialStatusType.ISSUED);
+            SdJwtBatchAssert.assertThat(entry.getIssuedCredentials()).haveUniqueHolderBindingKeys()
+                    .haveUniqueStatusListIndexes().allHaveExactlyInAnyOrderDisclosures(subject);
+            issuer.manager().verifyStatus(partial.getManagementId(), CredentialStatusType.ISSUED);
         }
+
+        // When the Wallet renews a full batch with its refresh token.
+        final var offer = issuer.manager().createCredentialOffer(CONFIGURATION, subject);
+        final var entry = wallet.collectOffer(toUri(offer.getOfferDeeplink()), BATCH_SIZE);
+        assertThat(entry.getProofs()).hasSize(BATCH_SIZE);
+        assertThat(signedMembers(entry, signer)).hasSize(BATCH_SIZE);
+        final var proof = wallet.createDpopProof(entry.getIssuerTokenUri().toString(),
+                wallet.collectDPoPNonce(entry),
+                entry.getToken().getRefreshToken());
+        entry.setToken(wallet.collectRefreshTokenWithDPoP(entry, proof));
+        wallet.renewedCredentials(entry);
+
+        // Then both sets of signed credentials must remain valid.
+        assertThat(signedMembers(entry, signer)).hasSize(2 * BATCH_SIZE)
+                .extracting(jwt -> jwt.getSignature().toString()).doesNotHaveDuplicates();
+        for (int offset : List.of(0, BATCH_SIZE)) {
+            SdJwtBatchAssert.assertThat(entry.getIssuedCredentials().subList(offset, offset + BATCH_SIZE))
+                    .haveUniqueHolderBindingKeys().haveUniqueStatusListIndexes()
+                    .allHaveExactlyInAnyOrderDisclosures(subject);
+        }
+        issuer.manager().verifyStatus(offer.getManagementId(), CredentialStatusType.ISSUED);
     }
 
     @ParameterizedTest(name = "{0} deferred issuance")
@@ -370,32 +375,30 @@ class DidSigningIssuanceTest extends BaseTest {
     @Tag(ReportingTags.UCI_I1B_CREATE_DEFERRED_VERIFIABLE_CREDENTIALS)
     void deferredIssuance_whenReleased_thenEveryCredentialIsSigned(final String algorithm) throws Exception {
         // Given
-        final var issuer = startIssuer(algorithm, IssuerVariant.COMPLETE);
-        try (var _ = issuer.container()) {
-            final var signer = trustIssuer(issuer);
-            final var subject = CredentialSubjectFixtures.completeEmployeeProfile();
-            for (int count : List.of(3, BATCH_SIZE)) {
-                final var offer = issuer.manager().createDeferredCredentialOffer(CONFIGURATION,
-                        CredentialSubjectFixtures.mandatoryClaimsEmployeeProfile());
-                final var entry = wallet.receiveOfferAndCollectToken(toUri(offer.getOfferDeeplink()), count);
-                entry.createProofs(wallet.collectCNonce(entry));
-                wallet.postCredentialRequest(entry);
-                assertThat(entry.getIssuedCredentials()).isEmpty();
-                assertThat(entry.getTransactionId()).isNotNull();
-                issuer.manager().verifyStatus(offer.getManagementId(), CredentialStatusType.DEFERRED);
+        final var issuer = runningIssuer(algorithm);
+        final var signer = trustIssuer(issuer);
+        final var subject = CredentialSubjectFixtures.completeEmployeeProfile();
+        for (int count : List.of(3, BATCH_SIZE)) {
+            final var offer = issuer.manager().createDeferredCredentialOffer(CONFIGURATION,
+                    CredentialSubjectFixtures.mandatoryClaimsEmployeeProfile());
+            final var entry = wallet.receiveOfferAndCollectToken(toUri(offer.getOfferDeeplink()), count);
+            entry.createProofs(wallet.collectCNonce(entry));
+            wallet.postCredentialRequest(entry);
+            assertThat(entry.getIssuedCredentials()).isEmpty();
+            assertThat(entry.getTransactionId()).isNotNull();
+            issuer.manager().verifyStatus(offer.getManagementId(), CredentialStatusType.DEFERRED);
 
-                // When
-                issuer.manager().updateCredentialForDeferredFlowRequestCreation(offer.getManagementId(), subject);
-                issuer.manager().verifyStatus(offer.getManagementId(), CredentialStatusType.READY);
-                wallet.getCredentialFromTransactionId(entry);
+            // When
+            issuer.manager().updateCredentialForDeferredFlowRequestCreation(offer.getManagementId(), subject);
+            issuer.manager().verifyStatus(offer.getManagementId(), CredentialStatusType.READY);
+            wallet.getCredentialFromTransactionId(entry);
 
-                // Then
-                assertThat(signedMembers(entry, signer)).hasSize(count)
-                        .extracting(jwt -> jwt.getSignature().toString()).doesNotHaveDuplicates();
-                SdJwtBatchAssert.assertThat(entry.getIssuedCredentials()).haveUniqueHolderBindingKeys()
-                        .haveUniqueStatusListIndexes().allHaveExactlyInAnyOrderDisclosures(subject);
-                issuer.manager().verifyStatus(offer.getManagementId(), CredentialStatusType.ISSUED);
-            }
+            // Then
+            assertThat(signedMembers(entry, signer)).hasSize(count)
+                    .extracting(jwt -> jwt.getSignature().toString()).doesNotHaveDuplicates();
+            SdJwtBatchAssert.assertThat(entry.getIssuedCredentials()).haveUniqueHolderBindingKeys()
+                    .haveUniqueStatusListIndexes().allHaveExactlyInAnyOrderDisclosures(subject);
+            issuer.manager().verifyStatus(offer.getManagementId(), CredentialStatusType.ISSUED);
         }
     }
 
@@ -498,6 +501,10 @@ class DidSigningIssuanceTest extends BaseTest {
             }
             default -> throw new IllegalArgumentException("Unsupported proof algorithm " + algorithm);
         }
+    }
+
+    private IssuerHandle runningIssuer(final String algorithm) throws NoSuchAlgorithmException {
+        return runningIssuers.get(algorithm, () -> startIssuer(algorithm, IssuerVariant.COMPLETE));
     }
 
     private IssuerHandle startIssuer(final String algorithm, final IssuerVariant variant) throws NoSuchAlgorithmException {

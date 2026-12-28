@@ -1,8 +1,8 @@
 # Duration in seconds of each E2E test class, used only to balance the CI groups.
 # A class that is not listed counts as 10 seconds.
-347 DidSigningE2ETest
-230 DidSigningIssuanceTest
-224 DidSigningLifecycleTest
+215 DidSigningE2ETest
+205 DidSigningIssuanceTest
+151 DidSigningLifecycleTest
 111 VerifierTrustMarkerCardinalityE2ETest
 110 DidSigningHealthTest
 96 VerifierAdvertisedAlgorithmsE2ETest
@@ -14,6 +14,7 @@
 62 TrustAnchorVerificationTest
 58 KeycloakProtectedDeferredInteroperabilityE2ETest
 57 VerifierRequestedClaimsE2ETest
+55 CredentialRenewalStatusTest
 53 VerifierDidResolutionRecoveryE2ETest
 46 MultipleBusinessCredentialTypesE2ETest
 44 RenewalApiKeyTest
@@ -26,12 +27,16 @@
 40 OfferDataSignatureTest
 38 IssuerPayloadEncryptionTest
 38 RefreshTokenWithoutRotationTest
+36 CredentialRequestErrorResponseTest
 36 IssuerOfferExpirationSchedulerTest
+36 RenewalFlowStateTransitionTest
 35 VerifierPayloadEncryptionTest
 29 VerifierAlgorithmAgilityTest
 27 VerifierCredentialStatusPropagationE2ETest
 26 VerifierTrustedAuthoritiesE2ETest
 24 IssuerTrustStatementTest
+24 SuspendedRenewalLifecycleTest
+23 SignedMetadataTest
 22 Ed25519HolderInteroperabilityE2ETest
 22 VerifierRequestObjectRefreshE2ETest
 21 ProtectedDeferredPollingE2ETest
@@ -39,6 +44,7 @@
 19 NoStaticDidScopedInteroperabilityE2ETest
 18 BusinessExpiryDateE2ETest
 18 StatusListWidthCacheInteroperabilityE2ETest
+16 RenewalFlowTest
 13 TransactionCodeTest
 12 VerifierStatusListValidityE2ETest
 11 DeferredBusinessNotificationJourneyE2ETest
@@ -49,8 +55,10 @@
 7 VerifierKeyBindingValidationE2ETest
 7 VerifierRedirectUriTest
 6 DeferredFlowTest
+6 IssuerCallbacksTest
 5 RandomizedIndexTest
 5 VerifierSignatureValidationTest
+4 RenewalBusinessOutageTest
 4 WalletTest
 3 DeferredTransactionIsolationE2ETest
 3 VerifierCredentialValidityPeriodE2ETest
@@ -85,12 +93,15 @@
 1 IssuerNonceResponseE2ETest
 1 IssuerNullClaimsTest
 1 IssuerOfferExpiryTest
+1 IssuerStrictManagementTest
 1 KeycloakManagementAuthTest
 1 ProtectedRedirectBusinessFlowE2ETest
+1 RenewalSigningKeyRotationTest
 1 SampleComposeFlowTest
 1 SharedStatusListLifecycleE2ETest
 1 TenantMetadataLifecycleTest
 1 Tp2MockServerContractTest
+1 UnlinkabilityTest
 1 VerificationResultSessionE2ETest
 1 VerifierCallbackCorrelationE2ETest
 1 VerifierDcqlMissingDisclosureE2ETest
