@@ -276,12 +276,12 @@ in `test-wallet-application/src/test/resources/junit-platform.properties` and ca
 In the pull request check, the suite runs in four themes at the same time, each on its own runner, because the tests of
 one run share the database and MockServer:
 
-| Theme | Test classes |
+| Theme | Package of the test classes |
 | --- | --- |
-| `did-signing` | `flows/DidSigning*` |
-| `issuer` | package `issuer` |
-| `verifier` | package `verifier` |
-| `flows` | all other classes, including new packages |
+| `did-signing` | `did_signing` |
+| `issuer` | `issuer` |
+| `verifier` | `verifier` |
+| `flows` | `flows` and all other packages, including new ones |
 
 The package of a test class therefore decides its theme, and nothing has to be registered. The summary of the check shows
 the duration of each theme and the slowest test classes. To reproduce one theme locally:

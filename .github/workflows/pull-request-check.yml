@@ -79,14 +79,14 @@ jobs:
       matrix:
         include:
           - theme: did-signing
-            tests: '**/flows/DidSigning*'
+            tests: '**/did_signing/**'
           - theme: issuer
             tests: '**/issuer/**'
           - theme: verifier
             tests: '**/verifier/**'
-          # Everything that has no theme of its own, so that a new package is never forgotten.
+          # The business flows and every other package, so that a new package is never forgotten.
           - theme: flows
-            tests: '!**/flows/DidSigning*,!**/issuer/**,!**/verifier/**'
+            tests: '!**/did_signing/**,!**/issuer/**,!**/verifier/**'
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

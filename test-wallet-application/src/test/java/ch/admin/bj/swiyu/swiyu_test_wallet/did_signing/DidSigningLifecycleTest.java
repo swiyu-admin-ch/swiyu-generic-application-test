@@ -1,4 +1,4 @@
-package ch.admin.bj.swiyu.swiyu_test_wallet.flows;
+package ch.admin.bj.swiyu.swiyu_test_wallet.did_signing;
 
 import app.getxray.xray.junit.customjunitxml.annotations.XrayTest;
 import ch.admin.bj.swiyu.gen.issuer.model.CredentialStatusType;
@@ -17,6 +17,7 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.environment.VerifierRuntimeFactory;
 import ch.admin.bj.swiyu.swiyu_test_wallet.environment.VerifierVariant;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialConfigurationFixtures;
 import ch.admin.bj.swiyu.swiyu_test_wallet.fixture.CredentialSubjectFixtures;
+import ch.admin.bj.swiyu.swiyu_test_wallet.flows.PublishedDidKeys;
 import ch.admin.bj.swiyu.swiyu_test_wallet.issuer.IssuerConfig;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.api_error.ApiErrorAssert;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
@@ -57,8 +58,8 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.Stream;
 
-import static ch.admin.bj.swiyu.swiyu_test_wallet.flows.DidSigningFixtures.compactJwt;
-import static ch.admin.bj.swiyu.swiyu_test_wallet.flows.DidSigningFixtures.statusUpload;
+import static ch.admin.bj.swiyu.swiyu_test_wallet.did_signing.DidSigningFixtures.compactJwt;
+import static ch.admin.bj.swiyu.swiyu_test_wallet.did_signing.DidSigningFixtures.statusUpload;
 import static ch.admin.bj.swiyu.swiyu_test_wallet.test_support.verification_result.CredentialEvaluationAssert.assertEvaluation;
 import static ch.admin.bj.swiyu.swiyu_test_wallet.test_support.verification_result.TokenStatusListValues.REVOKED;
 import static ch.admin.bj.swiyu.swiyu_test_wallet.test_support.verification_result.TokenStatusListValues.SUSPENDED;

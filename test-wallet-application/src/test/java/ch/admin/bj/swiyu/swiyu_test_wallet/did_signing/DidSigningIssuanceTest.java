@@ -1,4 +1,4 @@
-package ch.admin.bj.swiyu.swiyu_test_wallet.flows;
+package ch.admin.bj.swiyu.swiyu_test_wallet.did_signing;
 
 import app.getxray.xray.junit.customjunitxml.annotations.XrayTest;
 import ch.admin.bj.swiyu.gen.issuer.model.CredentialStatusType;
