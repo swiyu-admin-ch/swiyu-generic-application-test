@@ -69,6 +69,29 @@ class E2eReportTest(unittest.TestCase):
         self.assertEqual(1, status)
         self.assertIsNone(suite)
 
+    def test_summary_lists_the_group_totals_and_the_slowest_classes(self):
+        self.write("e2e-group-1/TEST-junit-jupiter.xml", GROUP_1)
+        self.write("e2e-group-1/surefire-reports/TEST-a.FirstTest.xml",
+                   '<testsuite name="a.FirstTest" tests="2" time="61.4"/>')
+        self.write("e2e-group-2/TEST-junit-jupiter.xml", GROUP_2)
+        self.write("e2e-group-2/surefire-reports/TEST-b.SecondTest.xml",
+                   '<testsuite name="b.SecondTest" tests="1" time="1,000.6"/>')
+        self.write("e2e-group-2/surefire-reports/TEST-b.QuickTest.xml",
+                   '<testsuite name="b.QuickTest" tests="1" time="0.1"/>')
+        summary = self.root / "summary.md"
+        summary.write_text("Existing summary\n", encoding="utf-8")
+        durations = self.root / "durations.txt"
+        status, _, _ = self.run_main("--groups", "2", "--summary", str(summary), "--durations-output", str(durations))
+        self.assertEqual(0, status)
+        lines = summary.read_text(encoding="utf-8").splitlines()
+        self.assertEqual("Existing summary", lines[0])
+        self.assertIn("| 1 | 1 | 1 min 01 s |", lines)
+        self.assertIn("| 2 | 2 | 16 min 40 s |", lines)
+        self.assertIn("| All | 3 | 17 min 42 s |", lines)
+        self.assertEqual(["| SecondTest | 2 | 1 | 16 min 40 s |", "| FirstTest | 1 | 2 | 1 min 01 s |",
+                          "| QuickTest | 2 | 1 | 0 min 00 s |"], lines[-3:])
+        self.assertEqual("1001 SecondTest\n61 FirstTest\n1 QuickTest\n", durations.read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

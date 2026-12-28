@@ -9,6 +9,7 @@ from pathlib import Path
 
 XRAY_REPORT = "TEST-junit-jupiter.xml"
 COUNTERS = ("tests", "skipped", "failures", "errors")
+SLOWEST = 15
 
 
 def seconds(suite):
@@ -32,13 +33,50 @@ def merge_xray(files, output):
     return int(merged.get("tests"))
 
 
+def class_durations(reports):
+    """(seconds, class, group, tests) of every test class, slowest first."""
+    durations = []
+    for file in reports.rglob("surefire-reports/TEST-*.xml"):
+        suite = ET.parse(file).getroot()
+        group = file.relative_to(reports).parts[0].rsplit("-", 1)[-1]
+        durations.append((seconds(suite), suite.get("name").rsplit(".", 1)[-1], group, int(suite.get("tests"))))
+    return sorted(durations, key=lambda entry: (-entry[0], entry[1]))
+
+
+def duration_summary(durations):
+    """Markdown for the job summary: the balance of the groups and the slowest classes."""
+    lines = ["## E2E test duration", "", "| Group | Classes | Duration |", "| --- | --- | --- |"]
+    for group in sorted({entry[2] for entry in durations}):
+        times = [entry[0] for entry in durations if entry[2] == group]
+        lines.append(f"| {group} | {len(times)} | {minutes(sum(times))} |")
+    lines.append(f"| All | {len(durations)} | {minutes(sum(entry[0] for entry in durations))} |")
+    lines += ["", f"### {min(SLOWEST, len(durations))} slowest test classes", "",
+              "| Test class | Group | Tests | Duration |", "| --- | --- | --- | --- |"]
+    lines += [f"| {name} | {group} | {tests} | {minutes(time)} |"
+              for time, name, group, tests in durations[:SLOWEST]]
+    return "\n".join(lines) + "\n"
+
+
+def minutes(time):
+    return f"{int(time) // 60} min {int(time) % 60:02d} s"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reports", type=Path, required=True, help="directory with one sub-directory per group")
     parser.add_argument("--groups", type=int, required=True, help="number of groups that must have a report")
     parser.add_argument("--xray-output", type=Path, required=True, help="combined Xray JUnit report to write")
+    parser.add_argument("--summary", type=Path, help="Markdown file to append the durations to")
+    parser.add_argument("--durations-output", type=Path, help="file to write the new lines of scripts/e2e-class-durations.txt to")
     args = parser.parse_args()
 
+    durations = class_durations(args.reports)
+    if args.summary:
+        with args.summary.open("a", encoding="utf-8") as summary:
+            summary.write(duration_summary(durations))
+    if args.durations_output:
+        args.durations_output.write_text(
+            "".join(f"{max(1, round(time))} {name}\n" for time, name, _, _ in durations), encoding="utf-8")
     xray = sorted(args.reports.rglob(XRAY_REPORT))
     if xray:
         print(f"Combined Xray report: {merge_xray(xray, args.xray_output)} tests from {len(xray)} groups")

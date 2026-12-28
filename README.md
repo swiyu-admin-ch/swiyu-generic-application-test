@@ -275,8 +275,9 @@ in `test-wallet-application/src/test/resources/junit-platform.properties` and ca
 
 In the pull request check, the suite is split into groups that run on separate runners, because the tests of one run share
 the database and MockServer. `scripts/e2e-groups.py` keeps the order above and cuts it into groups of similar duration, so a
-new test class is always included. `scripts/e2e-class-durations.txt` only balances the groups: update it when one group
-becomes much slower than the others. To reproduce one group locally:
+new test class is always included. The summary of the check shows the duration of each group and the slowest test classes.
+`scripts/e2e-class-durations.txt` only balances the groups: when one group becomes much slower than the others, update it
+with the lines of the `e2e-class-durations` artifact. To reproduce one group locally:
 
 ```bash
 python3 scripts/e2e-groups.py --group 1 --groups 4 --output /tmp/e2e-group.txt

@@ -123,12 +123,23 @@ jobs:
           --reports e2e-reports
           --groups 4
           --xray-output TEST-junit-jupiter.xml
+          --summary "$GITHUB_STEP_SUMMARY"
+          --durations-output e2e-class-durations.txt
       - name: Upload Xray JUnit report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: xray-junit-e2e-tests
           path: TEST-junit-jupiter.xml
+          if-no-files-found: warn
+          retention-days: 30
+          overwrite: true
+      - name: Upload the class durations
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-class-durations
+          path: e2e-class-durations.txt
           if-no-files-found: warn
           retention-days: 30
           overwrite: true
