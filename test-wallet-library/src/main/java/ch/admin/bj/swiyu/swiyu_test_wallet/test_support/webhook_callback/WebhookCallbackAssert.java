@@ -82,8 +82,8 @@ public final class WebhookCallbackAssert {
         for (Object group : expectedGroups) {
             if (group instanceof WebhookCallback) {
                 totalExpected++;
-            } else if (group instanceof List<?>) {
-                totalExpected += ((List<?>) group).size();
+            } else if (group instanceof List<?> groupList) {
+                totalExpected += groupList.size();
             }
         }
 
@@ -96,9 +96,8 @@ public final class WebhookCallbackAssert {
         int currentIndex = offset;
 
         for (Object group : expectedGroups) {
-            if (group instanceof WebhookCallback) {
+            if (group instanceof WebhookCallback expectedCb) {
                 final WebhookCallback actualCb = callbacks.get(currentIndex);
-                final WebhookCallback expectedCb = (WebhookCallback) group;
 
                 Assertions.assertThat(actualCb)
                         .as("Callback mismatch at index %d", currentIndex)

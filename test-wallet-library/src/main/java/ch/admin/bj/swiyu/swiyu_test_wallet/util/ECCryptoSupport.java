@@ -26,20 +26,20 @@ public class ECCryptoSupport {
 
     public static ECDSASigner createECDSASigner(PrivateKey privateKey) {
         try {
-            if (!(privateKey instanceof ECPrivateKey)) {
+            if (!(privateKey instanceof ECPrivateKey ecPrivateKey)) {
                 throw new IllegalArgumentException("Private key must be an instance of ECPrivateKey");
             }
-            return new ECDSASigner((ECPrivateKey) privateKey);
+            return new ECDSASigner(ecPrivateKey);
         } catch (JOSEException e) {
             throw new IllegalStateException(e);
         }
     }
 
     public static ECKey toPublicJwk(final PublicKey publicKey, final String keyId) {
-        if (!(publicKey instanceof ECPublicKey)) {
+        if (!(publicKey instanceof ECPublicKey ecPublicKey)) {
             throw new IllegalArgumentException("Public key must be an instance of ECPublicKey");
         }
-        final ECKey.Builder builder = new ECKey.Builder(Curve.P_256, (ECPublicKey) publicKey);
+        final ECKey.Builder builder = new ECKey.Builder(Curve.P_256, ecPublicKey);
         if (keyId != null) {
             builder.keyID(keyId);
         }

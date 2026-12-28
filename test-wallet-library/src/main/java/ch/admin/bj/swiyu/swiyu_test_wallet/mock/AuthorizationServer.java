@@ -47,7 +47,7 @@ public final class AuthorizationServer {
 
     /** A valid access token for the Management API identified by this audience. */
     public ManagementAccessToken.Builder accessToken(final String audience) {
-        return new ManagementAccessToken.Builder(signingKey, audience);
+        return ManagementAccessToken.builder(signingKey, audience);
     }
 
     ECKey publishedKey() {
