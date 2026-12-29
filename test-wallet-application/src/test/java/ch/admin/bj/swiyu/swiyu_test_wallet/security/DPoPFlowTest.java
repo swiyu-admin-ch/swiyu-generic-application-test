@@ -40,7 +40,7 @@ import static ch.admin.bj.swiyu.swiyu_test_wallet.util.PathSupport.toUri;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assumptions.assumeFalse;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 @Slf4j
 @SpringBootTest
@@ -51,15 +51,17 @@ class DPoPFlowTest extends BaseTest {
     @Test
     @XrayTest(
             key = "EIDOMNI-1241",
-            summary = "DPoP remains restricted to ES256/P-256 after Trust Statement crypto agility",
+            summary = "Issuer rejects an Ed25519 DPoP proof when it advertises only ES256",
             description = """
-                    Given a valid Ed25519-signed DPoP proof containing the required public JWK and nonce.
-                    When the wallet submits it to the Generic Issuer token endpoint.
-                    Then the issuer rejects it because holder DPoP keys remain hardware-bound ES256/P-256 keys.
+                    Given the Issuer advertises only ES256 in dpop_signing_alg_values_supported.
+                    When the Wallet submits a correctly signed Ed25519 DPoP proof with a fresh nonce to the token endpoint.
+                    Then the Issuer returns HTTP 401 with invalid_dpop_proof.
+                    Deviation: The Wallet deliberately submits an unadvertised DPoP algorithm.
+                    Spec: RFC 9449 §5 and §5.1. HTTP 401 is the Issuer's response contract.
                     """)
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCI_I2_GET_AUTHORIZATION_FOR_ISSUING)
-    void dpopTokenRequest_whenSignedWithEd25519_thenRejectsAlgorithm() throws Exception {
+    void dpopTokenRequest_whenOnlyEs256IsAdvertised_thenRejectsEd25519WithInvalidDpopProof() throws Exception {
         // Given
         CredentialWithDeeplinkResponse offer =
                 issuerManager.createCredentialOffer(CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT);
@@ -70,28 +72,30 @@ class DPoPFlowTest extends BaseTest {
         batchEntry.setIssuerMetadata(wallet.getIssuerWellKnownMetadata(batchEntry));
         batchEntry.setCredentialConfigurationSupported();
 
-        // EIDOMNI-1241 describes the older, ES256-only server profile.
-        // The positive Ed25519 flows below run unconditionally on all versions.
         final var advertised = batchEntry.getIssuerWellKnownConfiguration().getDpopSigningAlgValuesSupported();
-        assumeFalse(advertised != null && advertised.contains("Ed25519"), "Issuer supports Ed25519 DPoP");
+        assumeTrue(List.of(JWSAlgorithm.ES256.getName()).equals(advertised),
+                "This rejection scenario requires an Issuer advertising only ES256 for DPoP.");
+
         wallet.useDpopAlgorithm(JWSAlgorithm.Ed25519);
         final var nonce = wallet.collectDPoPNonce(batchEntry);
+        assertThat(nonce).isNotBlank();
         final var ed25519DpopProof = wallet.createDpopProof(batchEntry.getIssuerTokenUri().toString(), nonce);
-        assertDpopSignature(ed25519DpopProof, "Ed25519");
+        assertDpopSignature(ed25519DpopProof, JWSAlgorithm.Ed25519.getName());
         assertThatThrownBy(() -> wallet.collectTokenWithDPoP(batchEntry, ed25519DpopProof))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("dpop_signing_alg_values_supported")
-                .hasMessageContaining("Ed25519");
+                .hasMessageContaining(JWSAlgorithm.Ed25519.getName());
 
-        // When
+        // When the Wallet deliberately sends the same proof despite the metadata mismatch
         final HttpClientErrorException exception = assertThrows(
                 HttpClientErrorException.class,
                 () -> wallet.collectTokenWithCustomDPoP(batchEntry, ed25519DpopProof)
         );
 
         // Then
-        assertThat(errorCode(exception)).isEqualTo(401);
-        assertThat(errorJson(exception)).containsEntry("error", "invalid_dpop_proof");
+        ApiErrorAssert.assertThat(exception)
+                .hasStatus(401)
+                .hasError("invalid_dpop_proof");
     }
 
     @ParameterizedTest(name = "DPoP {0}")
@@ -115,9 +119,6 @@ class DPoPFlowTest extends BaseTest {
     @Tag(ReportingTags.UCI_I1A_CREATE_VERIFIABLE_CREDENTIALS)
     @Tag(ReportingTags.UCI_I2_GET_AUTHORIZATION_FOR_ISSUING)
     void dpopInitialIssuance_happyPath(String algorithm) throws ParseException {
-        assumeFalse("Ed25519".equals(algorithm),
-                "Issuer advertises only ES256 for DPoP and rejects Ed25519 at the token endpoint.");
-
         wallet.useDpopAlgorithm(JWSAlgorithm.parse(algorithm));
         CredentialWithDeeplinkResponse offer =
                 issuerManager.createCredentialOffer(CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT);
@@ -198,9 +199,6 @@ class DPoPFlowTest extends BaseTest {
     @Tag(ReportingTags.UCI_I1E_RENEW_VERIFIABLE_CREDENTIALS)
     @Tag(ReportingTags.UCI_I2_GET_AUTHORIZATION_FOR_ISSUING)
     void dpopRefreshFlow_happyPath(String algorithm) throws ParseException {
-        assumeFalse("Ed25519".equals(algorithm),
-                "Issuer advertises only ES256 for DPoP and rejects Ed25519 at the token endpoint.");
-
         wallet.useDpopAlgorithm(JWSAlgorithm.parse(algorithm));
         CredentialWithDeeplinkResponse offer =
                 issuerManager.createCredentialOffer("bound_example_sd_jwt");
