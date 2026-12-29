@@ -62,7 +62,6 @@ class DeferredOfferKeyAttestationTest extends BaseTest {
                     Spec: OID4VCI 1.0 §8.2, §12.2.4 and Appendices D.1 and F.1. Swiss issuance profile §8.2 and Appendix D.1.
                     Business Issuer response contract: EIDOMNI-1615.
                     """)
-    @Disabled("Bug ticket : EIDOMNI-1595")
     void deferredOffer_whenWalletSubmitsValidProof_thenBusinessIssuerReceivesApplicableAttestation(
             final String credentialConfigurationId, final Optional<String> keyStorage) {
         // Given
