@@ -134,7 +134,6 @@ class WebhookOAuthE2ETest extends BaseTest {
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCI_I1D_CREATE_WEBHOOK_STATUS_CHANGE)
     @Tag(ReportingTags.UCV_O2E_TRIGGER_WEBHOOK_CALLBACK)
-    @SuppressWarnings("PMD.ControlFlowInTest") // Always end the outage for the next test.
     void callback_whenTokenEndpointFails_thenJourneyCompletesAndEventIsDeliveredLater(
             final TokenEndpointFailure failure) {
         // Given

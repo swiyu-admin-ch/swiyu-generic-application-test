@@ -38,7 +38,6 @@ import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
 @Getter
 @Slf4j
 // This test-facing facade intentionally assembles the generated Issuer management APIs.
-@SuppressWarnings("PMD.CouplingBetweenObjects")
 public class BusinessIssuer {
 
     private CredentialApiApi credentialApi;

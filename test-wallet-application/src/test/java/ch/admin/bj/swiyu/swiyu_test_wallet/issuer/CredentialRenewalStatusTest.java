@@ -258,12 +258,14 @@ class CredentialRenewalStatusTest extends BaseTest {
                     .allHaveExactlyInAnyOrderDisclosures(CredentialSubjectFixtures.completeEmployeeProfile());
             assertThat(renewalEntry.getIssuedCredentials())
                     .doesNotContainAnyElementsOf(initialEntry.getIssuedCredentials());
+            final var credentialVerifier = new ECDSAVerifier((ECPublicKey) issuerConfig.getKeyPair().getPublic());
+            final var objectMapper = new ObjectMapper();
             for (int index = 0; index < renewalEntry.getIssuedCredentials().size(); index++) {
                 final var credential = SignedJWT.parse(renewalEntry.getIssuedCredentials().get(index).split("~")[0]);
-                assertThat(credential.verify(new ECDSAVerifier((ECPublicKey) issuerConfig.getKeyPair().getPublic())))
+                assertThat(credential.verify(credentialVerifier))
                         .as("Renewed credential %s has a valid Credential Issuer signature", index)
                         .isTrue();
-                final var claims = new ObjectMapper().readTree(credential.getPayload().toString());
+                final var claims = objectMapper.readTree(credential.getPayload().toString());
                 assertThat(JWK.parse(claims.path("cnf").path("jwk").toString()).computeThumbprint())
                         .as("Renewed credential %s is bound to the key from its proof", index)
                         .isEqualTo(renewalEntry.getHolderPublicKeys().get(index).computeThumbprint());

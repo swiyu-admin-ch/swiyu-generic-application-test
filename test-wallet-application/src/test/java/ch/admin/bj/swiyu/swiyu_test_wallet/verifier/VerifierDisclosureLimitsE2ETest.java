@@ -17,6 +17,7 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.util.ECCryptoSupport;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.WalletBatchEntry;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.artefact.SdJwtCredential;
+import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.ECDSAVerifier;
@@ -34,6 +35,7 @@ import org.springframework.web.client.HttpClientErrorException;
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.text.ParseException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.interfaces.ECPublicKey;
@@ -206,7 +208,8 @@ class VerifierDisclosureLimitsE2ETest extends BaseTest {
      */
     private String credentialWithAdditionalDisclosures(final String originalCredential,
                                                        final AttackerIssuer attacker,
-                                                       final List<String> additionalDisclosures) throws Exception {
+                                                       final List<String> additionalDisclosures)
+            throws ParseException, JOSEException, NoSuchAlgorithmException {
         final SdJwtCredential original = SdJwtCredential.parse(originalCredential);
         final SignedJWT issuerJwt = SignedJWT.parse(original.issuerSignedJwt());
         final JWTClaimsSet originalClaims = issuerJwt.getJWTClaimsSet();
@@ -261,14 +264,14 @@ class VerifierDisclosureLimitsE2ETest extends BaseTest {
         NESTED_VALUE_5000(5000),
         DISCLOSURE_COUNT_OVER_LIMIT(0);
 
-        private final int nestingDepth;
+        private final int depth;
 
         DisclosureResourceExhaustion(final int nestingDepth) {
-            this.nestingDepth = nestingDepth;
+            this.depth = nestingDepth;
         }
 
         int nestingDepth() {
-            return nestingDepth;
+            return depth;
         }
     }
 }

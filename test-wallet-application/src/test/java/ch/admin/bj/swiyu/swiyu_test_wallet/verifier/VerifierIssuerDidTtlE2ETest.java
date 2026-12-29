@@ -83,7 +83,6 @@ class VerifierIssuerDidTtlE2ETest extends BaseTest {
     @Tag(ReportingTags.EDGE_CASE)
     @Tag(ReportingTags.UCV_O2_SUBMIT_VERIFICATION_PRESENTATION)
     @Tag(ReportingTags.UCV_O2A_VERIFY_PRESENTATION_SUBMISSION_AND_SD_JWT_CREDENTIAL)
-    @SuppressWarnings("PMD.ControlFlowInTest") // Parameterized scenario branches and always restore the replaced DID log.
     void verification_whenIssuerDidTtlExpires_thenVerifierReResolvesIssuerDidDocument(
             final DidTtlScenario scenario
     ) {

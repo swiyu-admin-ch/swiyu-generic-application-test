@@ -65,7 +65,6 @@ class DualSigningIdentityInteroperabilityE2ETest extends BaseTest {
     @Tag(ReportingTags.UCI_I1_ISSUING_VERIFIABLE_CREDENTIALS)
     @Tag(ReportingTags.UCV_O1A_CREATE_SIGNED_REQUEST_OBJECT)
     @Tag(ReportingTags.UCV_O2_SUBMIT_VERIFICATION_PRESENTATION)
-    @SuppressWarnings("PMD.ControlFlowInTest") // Restore the active default registry list even if a check fails.
     void signingIdentities_whenBothAlternativesAreConfigured_thenProtectedJourneyUsesMatchingKeys() throws Exception {
         // Given
         final var alternativeIssuer = issuerConfig.getAdditionalSigningIdentities().getFirst();
