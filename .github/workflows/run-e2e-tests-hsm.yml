@@ -33,6 +33,21 @@ on:
         description: 'Verifier: image tag, branch name, or full commit SHA'
         required: true
         type: string
+  # Called by run-e2e-tests-release.yml.
+  workflow_call:
+    inputs:
+      issuer-mode:
+        required: true
+        type: string
+      issuer-ref:
+        required: true
+        type: string
+      verifier-mode:
+        required: true
+        type: string
+      verifier-ref:
+        required: true
+        type: string
 
 jobs:
   hsm-tests:

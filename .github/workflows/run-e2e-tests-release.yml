@@ -1,0 +1,251 @@
+name: Run E2E Tests Release
+run-name: >-
+  Release application-tests=${{ github.ref_name }}
+  issuer=${{ inputs['issuer-mode'] }}:${{ inputs['issuer-ref'] }}
+  verifier=${{ inputs['verifier-mode'] }}:${{ inputs['verifier-ref'] }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      issuer-mode:
+        description: 'Issuer source mode'
+        required: true
+        default: image
+        type: choice
+        options:
+          - image
+          - branch
+          - commit
+      issuer-ref:
+        description: 'Issuer: image tag, branch name, or full commit SHA'
+        required: true
+        default: stable
+        type: string
+      verifier-mode:
+        description: 'Verifier source mode'
+        required: true
+        default: image
+        type: choice
+        options:
+          - image
+          - branch
+          - commit
+      verifier-ref:
+        description: 'Verifier: image tag, branch name, or full commit SHA'
+        required: true
+        default: stable
+        type: string
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  # The themes run on separate runners because the E2E tests of one run share a database and a MockServer.
+  # They are the themes of pull-request-check.yml, without the HSM tests that hsm-tests runs.
+  e2e-tests:
+    name: e2e-tests (${{ matrix.theme }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - theme: did-signing
+            tests: '**/did_signing/**'
+          - theme: issuer
+            tests: '**/issuer/**,!**/IssuerHSMTest'
+          - theme: verifier
+            tests: '**/verifier/**,!**/VerifierHSMTest'
+          # The business flows and every other package, so that a new package is never forgotten.
+          - theme: flows
+            tests: '!**/did_signing/**,!**/issuer/**,!**/verifier/**'
+    steps:
+      - name: Checkout application tests
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      - name: Summarize test selection
+        shell: bash
+        env:
+          THEME: ${{ matrix.theme }}
+        run: |
+          {
+            printf '## Release E2E sources and images (%s)\n\n' "$THEME"
+            printf 'Application tests: `%s` (`%s`)\n\n' "$GITHUB_REF_NAME" "$GITHUB_SHA"
+            echo '| Component | Phase | Mode | Requested reference | Source SHA | Image | Image ID | Registry digest |'
+            echo '| --- | --- | --- | --- | --- | --- | --- | --- |'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Log in to GitHub Container Registry
+        if: ${{ inputs['issuer-mode'] == 'image' || inputs['verifier-mode'] == 'image' }}
+        shell: bash
+        env:
+          GHCR_USERNAME: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_USERNAME" --password-stdin
+
+      - name: Prepare issuer
+        id: issuer
+        uses: ./.github/actions/prepare-e2e-component
+        with:
+          component: issuer
+          mode: ${{ inputs['issuer-mode'] }}
+          ref: ${{ inputs['issuer-ref'] }}
+
+      - name: Prepare verifier
+        id: verifier
+        uses: ./.github/actions/prepare-e2e-component
+        with:
+          component: verifier
+          mode: ${{ inputs['verifier-mode'] }}
+          ref: ${{ inputs['verifier-ref'] }}
+
+      - name: Configure Docker Java client API version
+        run: echo "api.version=1.44" > ~/.docker-java.properties
+
+      - name: Build & test this theme with Maven
+        env:
+          ISSUER_IMAGE_NAME: ${{ steps.issuer.outputs.image-name }}
+          ISSUER_IMAGE_TAG: ${{ steps.issuer.outputs.image-tag }}
+          VERIFIER_IMAGE_NAME: ${{ steps.verifier.outputs.image-name }}
+          VERIFIER_IMAGE_TAG: ${{ steps.verifier.outputs.image-tag }}
+        run: >
+          ./mvnw --batch-mode --no-transfer-progress clean verify
+          -Dtest='${{ matrix.tests }}' -Dsurefire.failIfNoSpecifiedTests=false
+
+      - name: Upload the reports of this theme
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-theme-${{ matrix.theme }}
+          path: |
+            test-wallet-application/target/TEST-junit-jupiter.xml
+            test-wallet-application/target/surefire-reports/TEST-*.xml
+          if-no-files-found: warn
+          retention-days: 5
+          overwrite: true
+
+  # The default images are hardened and cannot load SoftHSM. Each commit is also published as an unhardened image.
+  hsm-images:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      issuer-ref: ${{ steps.selection.outputs.issuer-ref }}
+      verifier-ref: ${{ steps.selection.outputs.verifier-ref }}
+    steps:
+      - name: Log in to GitHub Container Registry
+        if: ${{ inputs['issuer-mode'] == 'image' || inputs['verifier-mode'] == 'image' }}
+        shell: bash
+        env:
+          GHCR_USERNAME: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_USERNAME" --password-stdin
+
+      - name: Select the unhardened images of the same commits
+        id: selection
+        shell: bash
+        env:
+          ISSUER_MODE: ${{ inputs['issuer-mode'] }}
+          ISSUER_REFERENCE: ${{ inputs['issuer-ref'] }}
+          VERIFIER_MODE: ${{ inputs['verifier-mode'] }}
+          VERIFIER_REFERENCE: ${{ inputs['verifier-ref'] }}
+        run: |
+          set -euo pipefail
+
+          image_revision() {
+            docker buildx imagetools inspect "$1" --format '{{json .Image}}' \
+              | jq -r '(.["linux/amd64"] // .).config.Labels["org.opencontainers.image.revision"] // empty'
+          }
+
+          select_image() {
+            local component="$1" mode="$2" reference="$3"
+            local image="ghcr.io/swiyu-admin-ch/swiyu-${component}" revision unhardened
+
+            # Branch and commit modes already build an unhardened image.
+            if [[ "$mode" == image && "$reference" != *-unhardened ]]; then
+              revision="$(image_revision "${image}:${reference}")"
+              if [[ -z "$revision" ]]; then
+                echo "::error::${component}: image ${reference} does not name its source commit."
+                return 1
+              fi
+              unhardened="sha-${revision:0:7}-unhardened"
+              if [[ "$(image_revision "${image}:${unhardened}")" != "$revision" ]]; then
+                echo "::error::${component}: no unhardened image of ${reference} (${unhardened}) for the HSM tests."
+                return 1
+              fi
+              reference="$unhardened"
+            fi
+            printf '%s-ref=%s\n' "$component" "$reference" >> "$GITHUB_OUTPUT"
+          }
+
+          select_image issuer "$ISSUER_MODE" "$ISSUER_REFERENCE"
+          select_image verifier "$VERIFIER_MODE" "$VERIFIER_REFERENCE"
+
+  hsm-tests:
+    name: e2e-tests (hsm)
+    needs: hsm-images
+    permissions:
+      contents: read
+      checks: write
+      packages: read
+    uses: ./.github/workflows/run-e2e-tests-hsm.yml
+    with:
+      issuer-mode: ${{ inputs['issuer-mode'] }}
+      issuer-ref: ${{ needs.hsm-images.outputs.issuer-ref }}
+      verifier-mode: ${{ inputs['verifier-mode'] }}
+      verifier-ref: ${{ needs.hsm-images.outputs.verifier-ref }}
+
+  e2e-report:
+    runs-on: ubuntu-24.04
+    needs: [e2e-tests, hsm-tests]
+    if: ${{ !cancelled() }}
+    steps:
+      - name: Checkout application tests
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Download the reports of the common themes
+        uses: actions/download-artifact@v4
+        with:
+          pattern: e2e-theme-*
+          path: e2e-reports
+
+      # A pattern, unlike a name, does not fail when the HSM tests left no report: the next step reports it as missing.
+      - name: Download the reports of the HSM tests
+        uses: actions/download-artifact@v4
+        with:
+          pattern: hsm-e2e-test-reports
+          path: e2e-reports/e2e-theme-hsm
+          merge-multiple: true
+
+      - name: Combine the reports
+        run: >
+          java
+          test-wallet-library/src/test/java/ch/admin/bj/swiyu/swiyu_test_wallet/test_support/reporting/E2eReport.java
+          e2e-reports 5 e2e-report "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Xray JUnit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xray-junit-e2e-tests-release
+          path: e2e-report/TEST-junit-jupiter.xml
+          if-no-files-found: warn
+          retention-days: 30
+          overwrite: true
