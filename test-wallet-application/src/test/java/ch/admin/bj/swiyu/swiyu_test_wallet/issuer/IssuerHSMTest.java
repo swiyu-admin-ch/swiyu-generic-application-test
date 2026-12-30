@@ -24,6 +24,7 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.reporting.ReportingTags;
 import ch.admin.bj.swiyu.swiyu_test_wallet.test_support.sdjwt.SdJwtBatchAssert;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.WalletBatchEntry;
 import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.WalletProfile;
+import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.TrustedWalletSigner;
 import ch.admin.bj.swiyu.swiyu_test_wallet.util.SwiyuDeeplink;
 import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JWSAlgorithm;
@@ -53,6 +54,7 @@ import org.testcontainers.containers.Container;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.security.interfaces.ECPublicKey;
 import java.text.ParseException;
 import java.time.Instant;
 import java.util.Base64;
@@ -164,6 +166,9 @@ class IssuerHSMTest extends BaseTest {
             throws Exception {
         // Given
         wallet.setProfile(WalletProfile.swiss());
+        // The override signs with the second HSM key, which the wallet does not trust by default.
+        wallet.setTrustedCredentialSigner(new TrustedWalletSigner(
+                issuerConfig.getIssuerAuthKeyId(), hsmPublicKey(ROTATED_HSM_KEY_ID)));
         final Map<String, Object> claims = CredentialSubjectFixtures.completeEmployeeProfile();
         final CredentialWithDeeplinkResponse offer = issuerManager.createCredential(new CreateCredentialOfferRequest()
                 .metadataCredentialSupportedId(List.of(CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT))
@@ -214,6 +219,9 @@ class IssuerHSMTest extends BaseTest {
     void credentialIssuance_whenOverrideIsUsed_thenDefaultOfferKeepsItsOwnKey() throws Exception {
         // Given
         wallet.setProfile(WalletProfile.swiss());
+        // The override signs with the second HSM key, which the wallet does not trust by default.
+        wallet.setTrustedCredentialSigner(new TrustedWalletSigner(
+                issuerConfig.getIssuerAuthKeyId(), hsmPublicKey(ROTATED_HSM_KEY_ID)));
         final CredentialWithDeeplinkResponse defaultOffer = issuerManager.createCredentialOffer(
                 CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT);
         final CredentialWithDeeplinkResponse overrideOffer = issuerManager.createCredential(new CreateCredentialOfferRequest()
@@ -228,6 +236,7 @@ class IssuerHSMTest extends BaseTest {
 
         // When
         final WalletBatchEntry overrideEntry = wallet.collectOffer(toUri(overrideOffer.getOfferDeeplink()));
+        wallet.setTrustedCredentialSigner(null);
         final WalletBatchEntry defaultEntry = wallet.collectOffer(toUri(defaultOffer.getOfferDeeplink()));
 
         // Then
@@ -325,6 +334,9 @@ class IssuerHSMTest extends BaseTest {
     void deferredIssuance_whenHsmKeyIsOverridden_thenCollectionKeepsTheOverrideKey() throws Exception {
         // Given
         wallet.setProfile(WalletProfile.swiss());
+        // The override signs with the second HSM key, which the wallet does not trust by default.
+        wallet.setTrustedCredentialSigner(new TrustedWalletSigner(
+                issuerConfig.getIssuerAuthKeyId(), hsmPublicKey(ROTATED_HSM_KEY_ID)));
         final Map<String, Object> claims = CredentialSubjectFixtures.completeEmployeeProfile();
         final CredentialWithDeeplinkResponse offer = issuerManager.createCredential(new CreateCredentialOfferRequest()
                 .metadataCredentialSupportedId(List.of(CredentialConfigurationFixtures.BOUND_EXAMPLE_SD_JWT))
@@ -892,13 +904,17 @@ class IssuerHSMTest extends BaseTest {
     }
 
     private boolean isSignedByHsmKey(final SignedJWT jwt, final String keyId) throws IOException, JOSEException {
+        return jwt.verify(new ECDSAVerifier(hsmPublicKey(keyId)));
+    }
+
+    private ECPublicKey hsmPublicKey(final String keyId) throws IOException, JOSEException {
         final String certificateResourcePath = "softhsm/keys/%s-cert.pem".formatted(keyId);
         try (InputStream inputStream = getClass().getResourceAsStream("/" + certificateResourcePath)) {
             assertThat(inputStream)
                     .as("HSM public certificate should be available: %s", certificateResourcePath)
                     .isNotNull();
             final String certificatePem = new String(inputStream.readAllBytes(), StandardCharsets.UTF_8);
-            return jwt.verify(new ECDSAVerifier(JWK.parseFromPEMEncodedX509Cert(certificatePem).toECKey()));
+            return JWK.parseFromPEMEncodedX509Cert(certificatePem).toECKey().toECPublicKey();
         }
     }
 }
