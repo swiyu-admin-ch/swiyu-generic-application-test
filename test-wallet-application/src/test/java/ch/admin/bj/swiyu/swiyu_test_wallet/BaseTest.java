@@ -61,7 +61,6 @@ import static org.mockserver.model.HttpRequest.request;
 @SuppressWarnings({
         "PMD.SignatureDeclareThrowsException",
         "PMD.TestClassWithoutTestCases",
-        "PMD.CouplingBetweenObjects",
         "java:S2187"
 })
 public class BaseTest {

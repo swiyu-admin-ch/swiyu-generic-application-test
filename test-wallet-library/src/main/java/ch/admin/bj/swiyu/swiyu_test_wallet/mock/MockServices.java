@@ -56,13 +56,13 @@ public class MockServices {
     private final StatusRegistry statusRegistry = new StatusRegistry(actors);
     private final CallbackSink callbackSink = new CallbackSink();
     private final OAuthTokenStub oauthToken = new OAuthTokenStub();
-    private final AuthorizationServer authorizationServer = new AuthorizationServer();
+    private final AuthorizationServer authorizationServerStub = new AuthorizationServer();
     private final RenewalService renewalService = new RenewalService(statusRegistry);
     private final LegacyTrustStatements legacyTrustStatements = new LegacyTrustStatements(actors);
 
     /** The Authorization Server the Business Systems use to protect the Management APIs. */
     public AuthorizationServer authorizationServer() {
-        return authorizationServer;
+        return authorizationServerStub;
     }
 
     public List<WebhookCallback> getIssuerCallbacks() {
@@ -150,7 +150,7 @@ public class MockServices {
         statusRegistry.registerRoutes(mockServerClient);
         didLogs.registerRoutes(mockServerClient);
         oauthToken.registerRoutes(mockServerClient);
-        authorizationServer.registerRoutes(mockServerClient);
+        authorizationServerStub.registerRoutes(mockServerClient);
         callbackSink.registerRoutes(mockServerClient);
         renewalService.registerRoutes(mockServerClient);
         legacyTrustStatements.registerRoutes(mockServerClient);

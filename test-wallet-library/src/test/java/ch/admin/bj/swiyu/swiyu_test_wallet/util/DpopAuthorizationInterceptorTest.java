@@ -9,7 +9,9 @@ import org.springframework.http.HttpMethod;
 import org.springframework.mock.http.client.MockClientHttpRequest;
 import org.springframework.mock.http.client.MockClientHttpResponse;
 
+import java.io.IOException;
 import java.net.URI;
+import java.text.ParseException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -20,7 +22,7 @@ class DpopAuthorizationInterceptorTest {
     private final DpopAuthorizationInterceptor interceptor =
             new DpopAuthorizationInterceptor(ACCESS_TOKEN, DPoPSupport.generateKey(JWSAlgorithm.ES256));
 
-    private SignedJWT proofFor(final HttpMethod method, final String uri) throws Exception {
+    private SignedJWT proofFor(final HttpMethod method, final String uri) throws ParseException, IOException {
         final var request = new MockClientHttpRequest(method, URI.create(uri));
         interceptor.intercept(request, new byte[0], (sent, body) -> new MockClientHttpResponse());
 

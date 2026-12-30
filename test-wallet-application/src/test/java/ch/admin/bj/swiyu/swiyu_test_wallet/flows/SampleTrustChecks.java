@@ -6,6 +6,7 @@ import ch.admin.bj.swiyu.swiyu_test_wallet.wallet.crypto.TrustedWalletSigner;
 import ch.admin.eid.did_sidekicks.DidSidekicksException;
 import ch.admin.eid.didresolver.DidResolveException;
 import ch.admin.eid.didresolver.Did;
+import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.crypto.ECDSAVerifier;
 import com.nimbusds.jose.jwk.Curve;
@@ -71,7 +72,9 @@ final class SampleTrustChecks {
     }
 
     /** Verify the Identity Trust Statement and its own signed status list (not merely presence of the JWT). */
-    void verifyIdentity(String compact, String subject) throws Exception {
+    void verifyIdentity(String compact, String subject)
+            throws DidResolveException, DidSidekicksException, ParseException, JOSEException,
+            IOException, InterruptedException {
         final var statement = verifyStatement(compact, TRUST_DID, IDENTITY_TYPE, subject, true);
         final var status = mapper.readTree(statement.getPayload().toString()).path("status").path("status_list");
         assertThat(status.path("idx").isIntegralNumber()).as("Identity Trust Statement status index").isTrue();
@@ -96,7 +99,9 @@ final class SampleTrustChecks {
     }
 
     /** The signed Request Object must carry both statements; the query is taken from the verified vqPS. */
-    TrustConfig verifyVerifierStatements(RequestObject request, String verifierDid, String scope) throws Exception {
+    TrustConfig verifyVerifierStatements(RequestObject request, String verifierDid, String scope)
+            throws DidResolveException, DidSidekicksException, ParseException, JOSEException,
+            IOException, InterruptedException {
         assertThat(request.getDcqlQuery()).as("Trusted request uses the scoped vqPS, not an inline query").isNull();
         assertThat(request.getScope()).isEqualTo(scope);
         final List<SignedJWT> identityStatements = new ArrayList<>();
@@ -132,7 +137,9 @@ final class SampleTrustChecks {
     }
 
     private SignedJWT verifyStatement(String compact, String anchor, String type, String subject,
-                                      boolean trustStatement) throws Exception {
+                                      boolean trustStatement)
+            throws DidResolveException, DidSidekicksException, ParseException, JOSEException,
+            IOException, InterruptedException {
         assertThat(compact != null && !compact.isBlank()).as("Required signed statement is present").isTrue();
         final var jwt = SignedJWT.parse(compact);
         final var header = jwt.getHeader();
@@ -160,7 +167,8 @@ final class SampleTrustChecks {
         return jwt;
     }
 
-    private ECKey resolveKey(String expectedDid, String keyId) throws Exception {
+    private ECKey resolveKey(String expectedDid, String keyId)
+            throws DidResolveException, DidSidekicksException, IOException, InterruptedException {
         assertThat(keyId != null && keyId.startsWith(expectedDid + "#")).as("Key belongs to the expected DID").isTrue();
         try (var did = new Did(expectedDid);
              var document = did.resolve(fetch(URI.create(did.getUrl()), IDENTIFIER_HOST, "application/jsonl+json, */*"))) {

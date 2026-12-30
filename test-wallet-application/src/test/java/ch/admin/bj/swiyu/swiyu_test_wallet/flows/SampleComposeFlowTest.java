@@ -58,6 +58,7 @@ class SampleComposeFlowTest {
                     Then the Business Issuer reads ISSUED and the Business Verifier reads SUCCESS.
                     Spec: OID4VCI 1.0 §3.5, §§6–8. OID4VP 1.0 §6.1, §§8.3.1 and 8.6.
                     """)
+    @SuppressWarnings("PMD.NcssCount")
     void sampleCredential_whenCollectedAndPresented_thenIssuedAndVerified() throws Exception {
         // Given
         final var issuerUrl = URI.create(System.getProperty("sample.issuer.url"));

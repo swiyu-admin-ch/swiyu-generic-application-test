@@ -82,22 +82,7 @@ public final class IssuerRuntimeFactory {
         mockServices.registerIssuer(request.config());
         final GenericContainer<?> container = createContainer(request, managementAuthConfig);
         configureSignedOffers(container, publicOfferJwks);
-
-        if (variant == IssuerVariant.MANAGEMENT_OAUTH) {
-            OAuthContainerConfig.trustAuthorizationServer(container, OAuthContainerConfig.ISSUER_AUDIENCE);
-            OAuthContainerConfig.authenticateWebhook(container, WebhookClient.ISSUER);
-        }
-        if (variant == IssuerVariant.OFFER_EXPIRATION) {
-            container.withEnv("CREDENTIAL_OFFER_EXPIRATION_INTERVAL", "PT1S");
-        }
-        if (variant == IssuerVariant.RENEWAL_API_KEY || variant == IssuerVariant.RENEWAL_WEBHOOK_ONLY) {
-            container.withEnv("WEBHOOK_API_KEY_HEADER", RenewalApiKeyFixtures.WEBHOOK_HEADER)
-                    .withEnv("WEBHOOK_API_KEY_VALUE", RenewalApiKeyFixtures.WEBHOOK_VALUE);
-        }
-        if (variant == IssuerVariant.RENEWAL_API_KEY) {
-            container.withEnv("BUSINESS_ISSUER_RENEWAL_API_KEY_HEADER", RenewalApiKeyFixtures.RENEWAL_HEADER)
-                    .withEnv("BUSINESS_ISSUER_RENEWAL_API_KEY_VALUE", RenewalApiKeyFixtures.RENEWAL_VALUE);
-        }
+        configureVariantEnvironment(container, variant);
 
         if (variant.requiresHsm()) {
             container.dependsOn(supportServices.softHsm());
@@ -118,6 +103,26 @@ public final class IssuerRuntimeFactory {
         if (publicOfferJwks != null) {
             container.withEnv("JWKS_ALLOWLIST", publicOfferJwks)
                     .withEnv("DATA_INTEGRITY_ENFORCED", "true");
+        }
+    }
+
+    private static void configureVariantEnvironment(
+            final GenericContainer<?> container,
+            final IssuerVariant variant) {
+        if (variant == IssuerVariant.MANAGEMENT_OAUTH) {
+            OAuthContainerConfig.trustAuthorizationServer(container, OAuthContainerConfig.ISSUER_AUDIENCE);
+            OAuthContainerConfig.authenticateWebhook(container, WebhookClient.ISSUER);
+        }
+        if (variant == IssuerVariant.OFFER_EXPIRATION) {
+            container.withEnv("CREDENTIAL_OFFER_EXPIRATION_INTERVAL", "PT1S");
+        }
+        if (variant == IssuerVariant.RENEWAL_API_KEY || variant == IssuerVariant.RENEWAL_WEBHOOK_ONLY) {
+            container.withEnv("WEBHOOK_API_KEY_HEADER", RenewalApiKeyFixtures.WEBHOOK_HEADER)
+                    .withEnv("WEBHOOK_API_KEY_VALUE", RenewalApiKeyFixtures.WEBHOOK_VALUE);
+        }
+        if (variant == IssuerVariant.RENEWAL_API_KEY) {
+            container.withEnv("BUSINESS_ISSUER_RENEWAL_API_KEY_HEADER", RenewalApiKeyFixtures.RENEWAL_HEADER)
+                    .withEnv("BUSINESS_ISSUER_RENEWAL_API_KEY_VALUE", RenewalApiKeyFixtures.RENEWAL_VALUE);
         }
     }
 

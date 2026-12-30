@@ -36,6 +36,11 @@ public final class ManagementAccessToken {
     private ManagementAccessToken() {
     }
 
+    /** Creates a builder for an access token signed with the published key of the Authorization Server. */
+    public static Builder builder(final ECKey publishedKey, final String audience) {
+        return new Builder(publishedKey, audience);
+    }
+
     public static final class Builder {
 
         private final ECKey publishedKey;

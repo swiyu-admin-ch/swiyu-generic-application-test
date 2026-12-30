@@ -10,7 +10,6 @@ import org.junit.jupiter.api.Test;
 
 import java.text.ParseException;
 import java.time.Instant;
-import java.util.Date;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -52,7 +51,9 @@ class ManagementAccessTokenTest {
         if (!List.of(AUDIENCE).equals(claims.getAudience())) {
             violated.add("aud");
         }
-        if (!claims.getExpirationTime().after(new Date()) || !claims.getExpirationTime().after(claims.getIssueTime())) {
+        final Instant now = Instant.now();
+        if (!claims.getExpirationTime().toInstant().isAfter(now)
+                || !claims.getExpirationTime().toInstant().isAfter(claims.getIssueTime().toInstant())) {
             violated.add("exp");
         }
         if (!Map.of("jkt", dpopKey.computeThumbprint().toString()).equals(claims.getJSONObjectClaim("cnf"))) {

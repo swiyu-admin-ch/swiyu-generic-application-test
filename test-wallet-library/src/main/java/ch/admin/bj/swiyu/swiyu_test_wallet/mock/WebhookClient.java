@@ -14,32 +14,32 @@ public enum WebhookClient {
     ISSUER("issuer-webhook", "issuer-webhook-secret", "issuer-webhook-access-token"),
     VERIFIER("verifier-webhook", "verifier-webhook-secret", "verifier-webhook-access-token");
 
-    private final String clientId;
-    private final String clientSecret;
-    private final String accessToken;
+    private final String webhookClientId;
+    private final String webhookClientSecret;
+    private final String webhookAccessToken;
 
     WebhookClient(final String clientId, final String clientSecret, final String accessToken) {
-        this.clientId = clientId;
-        this.clientSecret = clientSecret;
-        this.accessToken = accessToken;
+        this.webhookClientId = clientId;
+        this.webhookClientSecret = clientSecret;
+        this.webhookAccessToken = accessToken;
     }
 
     public String clientId() {
-        return clientId;
+        return webhookClientId;
     }
 
     public String clientSecret() {
-        return clientSecret;
+        return webhookClientSecret;
     }
 
     public String accessToken() {
-        return accessToken;
+        return webhookAccessToken;
     }
 
     /** The token request of this client, authenticated with {@code client_secret_basic} (RFC 6749 §2.3.1, §4.4.2). */
     public HttpRequest tokenRequest() {
         final String credentials = Base64.getEncoder()
-                .encodeToString((clientId + ":" + clientSecret).getBytes(StandardCharsets.UTF_8));
+                .encodeToString((webhookClientId + ":" + webhookClientSecret).getBytes(StandardCharsets.UTF_8));
         return request()
                 .withMethod("POST")
                 .withPath(AuthorizationServer.TOKEN_PATH)

@@ -19,6 +19,8 @@
     <rule ref="category/java/bestpractices.xml">
         <exclude name="GuardLogStatement"/>
         <exclude name="UnitTestContainsTooManyAsserts"/>
+        <!-- E2E scenarios use loops, conditionals and Awaitility polling around protocol assertions. -->
+        <exclude name="ControlFlowInTest"/>
         <!-- Wildcard imports are permitted throughout this E2E test project. -->
         <exclude name="OnDemandImport"/>
     </rule>
@@ -36,6 +38,8 @@
         <exclude name="DataClass"/>
         <!-- Container factories and Spring beans expose their assembly dependencies explicitly. -->
         <exclude name="ExcessiveParameterList"/>
+        <!-- Environment factories and mock services wire component variants and simulated services by design. -->
+        <exclude name="CouplingBetweenObjects"/>
         <!-- No package-dependency whitelist is defined; the rule otherwise fails configuration. -->
         <exclude name="LoosePackageCoupling"/>
     </rule>

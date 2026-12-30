@@ -88,6 +88,7 @@ class CredentialRequestErrorResponseTest extends BaseTest {
                     unknown_credential_identifier is not required for an unsupported identifier-based issuance flow.
                     An empty jwt array violates the request structure requiring a non-empty array.
                     """)
+    @SuppressWarnings({"PMD.NcssCount", "PMD.CyclomaticComplexity", "PMD.NPathComplexity"})
     void credentialRequest_whenWalletSendsInvalidPayload_thenSpecificErrorWithoutIssuance(
             final boolean renewal, final RequestFault fault) throws Exception {
         // Given: only the request payload deviates; transport, token and DPoP remain valid.
@@ -138,10 +139,9 @@ class CredentialRequestErrorResponseTest extends BaseTest {
             case MISSING_RESPONSE_ENCRYPTION -> payload.remove("credential_response_encryption");
             default -> { /* The other mutations operate on the nonce or serialized JSON. */ }
         }
-        final String requestPayload = switch (fault) {
-            case MALFORMED_JSON -> payload.toString().substring(0, payload.toString().length() - 1);
-            default -> payload.toString();
-        };
+        final String requestPayload = fault == RequestFault.MALFORMED_JSON
+                ? payload.toString().substring(0, payload.toString().length() - 1)
+                : payload.toString();
         final var before = issuerManager.getCredentialById(offer.getManagementId());
         awaitStableIssuerCallbacks();
         final var successfulCallbacksBefore = issuerCallbacks().stream()
