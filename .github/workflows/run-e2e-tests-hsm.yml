@@ -88,7 +88,8 @@ jobs:
                   return 1
                 fi
                 image_name="ghcr.io/swiyu-admin-ch/swiyu-${component}"
-                image_tag="$reference"
+                # The default images are hardened and cannot load SoftHSM: 5.2.1 becomes 5.2.1-unhardened.
+                image_tag="${reference%-unhardened}-unhardened"
                 ;;
               branch)
                 checkout_ref="refs/heads/${reference}"
