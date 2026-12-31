@@ -722,7 +722,7 @@ class Tp2MockServerContractTest extends BaseTest {
 
     @Test
     @XrayTest(
-            key = "EIDOMNI-1193",
+            key = "EIDOMNI-1827",
             summary = "MockServer keeps global callback routes available across repeated test environment starts",
             description = """
                     Given a running test environment served by MockServer.
